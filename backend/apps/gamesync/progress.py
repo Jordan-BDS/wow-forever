@@ -70,23 +70,29 @@ def _latest_per_install(snapshots) -> list[CharacterSnapshot]:
 
 
 DATA_BATCH = 200  # instantanés dont le contenu est lu par requête
+DATA_CHUNK = 10  # contenus reçus à la fois de la base : chacun pèse des centaines de Ko une fois lu
 # Ce que la liste des instantanés ne lit pas : leur contenu (lu ensuite pour les seuls qui servent), et de
 # l'envoi qui les a portés, que l'installation (`install_id`) ; son export brut (`code`, des dizaines de Ko)
 # était lu pour chacun des milliers d'instantanés, des centaines de Mo à chaque fusion.
 UNREAD = ("data", "batch__code", "batch__summary", "batch__errors")
 
 
-def _load_latest_data(groups: list[list[CharacterSnapshot]]) -> None:
+def _load_latest_data(groups: list[list[CharacterSnapshot]], share: bool = False) -> None:
     """Lit le contenu (`data`) du dernier instantané de chaque installation, pour chaque liste d'instantanés
     d'un personnage chargée sans lui (`defer`). Un personnage garde un instantané par jour et par
     installation, de plusieurs dizaines de Ko chacun, alors que la fusion ne lit que le dernier de chaque
     installation ; une base plus ancienne, quand une marque du compagnon en désigne une, est lue à la demande
-    (une requête par instantané, à l'accès au champ)."""
+    (une requête par instantané, à l'accès au champ).
+
+    `share` : pour la fusion gardée en mémoire, chaque contenu est réduit dès sa lecture (`_share_days`), et
+    les contenus sont lus par petits paquets : ils ne sont jamais tous en mémoire sous leur forme entière."""
     wanted = {s.pk: s for group in groups for s in _latest_per_install(group)}
     pks = list(wanted)
     for start in range(0, len(pks), DATA_BATCH):
         rows = CharacterSnapshot.objects.filter(pk__in=pks[start : start + DATA_BATCH])
-        for pk, data in rows.values_list("pk", "data"):
+        for pk, data in rows.values_list("pk", "data").iterator(chunk_size=DATA_CHUNK):
+            if share:
+                _share_days(data)
             wanted[pk].data = data
 
 
@@ -137,29 +143,52 @@ def latest_snapshots() -> dict[int, MergedSnapshot]:
         _latest = None  # l'ancienne fusion n'est plus tenue pendant le calcul de la nouvelle
         result = _merge_latest_snapshots()
         _latest = (version, time.monotonic(), result)
+        _release_freed_memory()
         return result
 
 
+def _release_freed_memory() -> None:
+    """Rend au système la mémoire que la fusion a libérée. La glibc garde pour elle les blocs libérés au
+    milieu de son tas : après chaque fusion le worker restait 70 Mo plus haut (prod, 20 décembre : 235 Mo
+    après quelques fusions, 163 en le lui demandant). Sans effet ailleurs que sous Linux avec la glibc."""
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 def _merge_latest_snapshots() -> dict[int, MergedSnapshot]:
-    """Une requête pour la liste des instantanés, sans leur contenu, puis le contenu de ceux qui servent
-    (`_load_latest_data`)."""
+    """Une requête pour la liste des instantanés, sans leur contenu, une pour les personnages, puis le contenu
+    des instantanés qui servent (`_load_latest_data`).
+
+    Ce que la fusion lit en passant compte autant que ce qu'elle garde : Python ne rend pas au système une
+    zone de mémoire tant qu'il y reste un objet, et le worker restait au niveau du pic (prod, 20 décembre :
+    154 Mo pour une fusion de 40). De la liste, seuls l'installation et la date sont donc lus, et pas le
+    personnage et son joueur avec chacun des milliers d'instantanés ; et les instantanés d'un personnage sont
+    lâchés dès sa fusion faite, avec la base plus ancienne lue pour lui (pour 82 personnages sur 128, un
+    instantané entier chacun, que la liste gardait tous jusqu'à la fin) : 114 Mo."""
     per_character: dict[int, list[CharacterSnapshot]] = {}
     queryset = (
         CharacterSnapshot.objects.filter(
             status__in=APPLIED, character__isnull=False, character__owner__is_active=True
         )
-        .select_related("batch", "character__owner", "character__player_class")
-        .defer(*UNREAD)
+        .select_related("batch")
+        .only("character_id", "exported_at", "batch__install_id")
         .order_by("-exported_at")
     )
-    for snapshot in queryset:
+    for snapshot in queryset.iterator(chunk_size=500):
         per_character.setdefault(snapshot.character_id, []).append(snapshot)
-    _load_latest_data(list(per_character.values()))
+    characters = Character.objects.select_related("owner", "player_class").in_bulk(list(per_character))
+    _load_latest_data(list(per_character.values()), share=True)
     result = {}
-    for character_id, snapshots in per_character.items():
-        for snapshot in _latest_per_install(snapshots):
-            _share_days(snapshot.data)
-        merged = merge_installs(snapshots[0].character, snapshots)
+    for character_id in list(per_character):
+        snapshots = per_character.pop(character_id)
+        character = characters.get(character_id)
+        if character is None:  # supprimé entre les deux requêtes
+            continue
+        merged = merge_installs(character, snapshots)
         if merged.installs > 1:  # son journal vient d'être recalculé, jour par jour
             _share_days(merged.data)
         result[character_id] = merged

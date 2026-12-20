@@ -92,8 +92,8 @@ class TestInstalls:
         import_for(member, thrall())
         thrall_char = Character.objects.get(name="Thrall")
         assert thrall_char.snapshots.filter(status__in=progress.APPLIED).count() == 2
-        # La version des instantanés, la liste sans contenu, puis le contenu du dernier.
-        with django_assert_num_queries(3):
+        # La version des instantanés, la liste sans contenu, les personnages, puis le contenu du dernier.
+        with django_assert_num_queries(4):
             merged = progress.latest_snapshots()[thrall_char.pk]
             assert merged.data["counters"]["deaths"] == 14
         with django_assert_num_queries(2):
