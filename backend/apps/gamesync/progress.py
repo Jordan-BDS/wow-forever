@@ -155,10 +155,55 @@ def _merge_latest_snapshots() -> dict[int, MergedSnapshot]:
     for snapshot in queryset:
         per_character.setdefault(snapshot.character_id, []).append(snapshot)
     _load_latest_data(list(per_character.values()))
-    return {
-        character_id: merge_installs(snapshots[0].character, snapshots)
-        for character_id, snapshots in per_character.items()
-    }
+    result = {}
+    for character_id, snapshots in per_character.items():
+        for snapshot in _latest_per_install(snapshots):
+            _share_days(snapshot.data)
+        merged = merge_installs(snapshots[0].character, snapshots)
+        if merged.installs > 1:  # son journal vient d'être recalculé, jour par jour
+            _share_days(merged.data)
+        result[character_id] = merged
+    return result
+
+
+# Ce qui, dans un instantané, se répète d'un jour à l'autre : chaque jour du journal recopie tous les
+# compteurs du personnage (kills par créature, par boss…), et la plupart n'ont pas bougé depuis la veille.
+SHARED_KEYS = ("journal", "counters")
+
+
+def _share_days(data: Any) -> None:
+    """Dans un instantané que la fusion garde en mémoire, ne garde qu'un exemplaire de ce qui est identique
+    d'un jour du journal à l'autre. Le journal fait les quatre cinquièmes d'un instantané (prod, 20 décembre :
+    23 Mo de JSON sur 29 pour 138 instantanés) et s'allonge d'un jour par jour, jusqu'à 60."""
+    if not isinstance(data, dict):
+        return
+    pool: dict = {}
+    for key in SHARED_KEYS:
+        if key in data:
+            data[key] = _share(data[key], pool)
+
+
+def _share(value: Any, pool: dict) -> Any:
+    """`value` où deux morceaux identiques (mêmes valeurs, mêmes types, clés dans le même ordre) sont un seul
+    objet, pris dans `pool`. Le résultat se lit comme `value` ; il ne se modifie pas."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        items = [(_share(k, pool), _share(v, pool)) for k, v in value.items()]
+        # Les morceaux déjà partagés se reconnaissent à leur identité : `pool` les tient en vie.
+        key = (dict, *(id(part) for item in items for part in item))
+        found = pool.get(key)
+        if found is None:
+            found = pool[key] = dict(items)
+        return found
+    if isinstance(value, list):
+        parts = [_share(part, pool) for part in value]
+        key = (list, *map(id, parts))
+        found = pool.get(key)
+        if found is None:
+            found = pool[key] = parts
+        return found
+    return pool.setdefault((type(value), value), value)
 
 
 # --- fusion des installations ------------------------------------------------------------------------------

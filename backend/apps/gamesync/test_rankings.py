@@ -111,6 +111,61 @@ class TestInstalls:
         thrall_char = Character.objects.get(name="Thrall")
         assert progress.latest_snapshots()[thrall_char.pk].data["counters"]["deaths"] == 20
 
+    def test_the_kept_merge_holds_one_copy_of_what_days_repeat(self, member):
+        import json
+
+        # Trois jours du journal : les mêmes créatures et le même boss les deux derniers, et dans l'état courant.
+        played = thrall()
+        mobs, bosses = played["counters"]["mobs"], played["counters"]["bosses"]
+        played["journal"]["2026-09-19"] = {"deaths": 9, "mobs": {"299": 60, "6": 50}, "bosses": {}}
+        played["journal"]["2026-09-20"] = {
+            "deaths": 10,
+            "mobs": dict(mobs),
+            "bosses": json.loads(json.dumps(bosses)),
+        }
+        played["journal"]["2026-09-21"] = {
+            "deaths": 14,
+            "mobs": dict(mobs),
+            "bosses": json.loads(json.dumps(bosses)),
+        }
+        import_for(member, played)
+        thrall_char = Character.objects.get(name="Thrall")
+        kept = progress.latest_snapshots()[thrall_char.pk].data
+        journal = kept["journal"]
+        assert journal["2026-09-20"]["mobs"] is journal["2026-09-21"]["mobs"] is kept["counters"]["mobs"]
+        assert (
+            journal["2026-09-20"]["bosses"] is journal["2026-09-21"]["bosses"] is kept["counters"]["bosses"]
+        )
+        assert journal["2026-09-19"]["mobs"] is not journal["2026-09-20"]["mobs"]
+        # Même contenu, mêmes types, clés dans le même ordre que la fusion faite pour un seul personnage.
+        alone = progress.latest_snapshot(thrall_char).data
+        assert json.dumps(kept) == json.dumps(alone)
+        # Deux installations : le journal recalculé jour par jour est partagé lui aussi.
+        other = thrall()
+        other["journal"] = {"2026-09-20": {"mobs": {"299": 1}}, "2026-09-21": {"mobs": {"299": 1}}}
+        other["counters"] = {"mobs": {"299": 1}}
+        other["exported_at"] = EXPORTED + 600
+        import_for(member, other, install="portable")
+        both = progress.latest_snapshots()[thrall_char.pk]
+        assert both.installs == 2
+        assert both.data["journal"]["2026-09-20"]["mobs"] is both.data["journal"]["2026-09-21"]["mobs"]
+        assert json.dumps(both.data) == json.dumps(progress.latest_snapshot(thrall_char).data)
+
+    def test_sharing_keeps_types_and_key_order_apart(self):
+        pool: dict = {}
+        value = {
+            "a": [1, {"x": 1, "y": 2}],
+            "b": [1.0, {"y": 2, "x": 1}],
+            "c": [True, {"x": 1, "y": 2}],
+            "d": "",
+            "e": None,
+        }
+        shared = progress._share(value, pool)
+        assert shared == value
+        assert [type(part[0]) for part in (shared["a"], shared["b"], shared["c"])] == [int, float, bool]
+        assert shared["a"][1] is shared["c"][1]
+        assert shared["a"][1] is not shared["b"][1] and list(shared["b"][1]) == ["y", "x"]
+
     def test_counters_journal_and_state_are_merged_across_installs(self, member):
         import_for(member, thrall(), install="pc-fixe")
         fresh = character(

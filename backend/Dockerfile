@@ -20,8 +20,10 @@ EXPOSE 8000
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
 # --max-requests : un worker ne rend jamais la mémoire d'une grosse requête ; il est remplacé toutes les 500
-# requêtes environ (le serveur n'a que 2 Go), pas les deux en même temps (jitter).
+# requêtes environ (le serveur n'a que 2 Go).
 # Le journal d'accès donne la durée de chaque requête en millisecondes : c'est là qu'on lit les routes lentes.
-# Deux workers de quatre threads : huit requêtes à la fois au lieu de deux. Une page en lance quatre ou cinq,
-# et l'envoi d'un scan de l'hôtel des ventes n'occupe plus la moitié du serveur.
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--worker-class", "gthread", "--threads", "4", "--max-requests", "500", "--max-requests-jitter", "100", "--access-logfile", "-", "--access-logformat", "%(t)s %(h)s \"%(r)s\" %(s)s %(b)s o %(M)s ms"]
+# Un worker de huit threads : huit requêtes à la fois (une page en lance quatre ou cinq, et l'envoi d'un scan de
+# l'hôtel des ventes n'occupe pas le serveur). Un seul worker parce que le serveur n'a qu'un processeur et que
+# chaque worker garde sa copie de la fusion des instantanés (progress.latest_snapshots) : à deux, 250 à 280 Mo
+# chacun (prod, 20 décembre). Pendant son remplacement, les requêtes attendent dans la file du processus maître.
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gthread", "--threads", "8", "--max-requests", "500", "--max-requests-jitter", "100", "--access-logfile", "-", "--access-logformat", "%(t)s %(h)s \"%(r)s\" %(s)s %(b)s o %(M)s ms"]
