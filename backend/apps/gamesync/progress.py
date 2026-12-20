@@ -12,11 +12,14 @@ talents, métiers…) de l'export le plus récent. Les fonctions de lecture reç
 from __future__ import annotations
 
 import json
+import threading
+import time
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from django.db.models import Count, Max
 from django.utils import timezone
 
 from apps.characters.models import Character
@@ -94,9 +97,48 @@ def latest_snapshot(character: Character) -> MergedSnapshot | None:
     return merge_installs(character, snapshots) if snapshots else None
 
 
+#: Le résultat de `latest_snapshots`, gardé par le processus : (version des instantanés, monotonic, résultat).
+_latest: tuple[tuple, float, dict[int, MergedSnapshot]] | None = None
+_latest_lock = threading.Lock()
+LATEST_TTL = 300  # s : délai maximal pour voir ce que la version ne voit pas (membre désactivé, nom changé)
+
+
+def _latest_version() -> tuple:
+    """Ce qui change dès qu'un instantané est ajouté, remplacé ou écarté : nombre et plus grand numéro."""
+    row = CharacterSnapshot.objects.filter(status__in=APPLIED).aggregate(n=Count("id"), last=Max("id"))
+    return (row["n"], row["last"])
+
+
+def reset_latest_snapshots() -> None:
+    global _latest
+    with _latest_lock:
+        _latest = None
+
+
 def latest_snapshots() -> dict[int, MergedSnapshot]:
-    """Dernier instantané de chaque personnage, installations fusionnées : une requête pour la liste des
-    instantanés, sans leur contenu, puis le contenu de ceux qui servent (`_load_latest_data`)."""
+    """Dernier instantané de chaque personnage, installations fusionnées, tel que les pages de la guilde le
+    lisent (primes, Wanted, classements, titres, état du compagnon). Le résultat ne doit pas être modifié :
+    il est partagé entre les requêtes.
+
+    La fusion pèse des dizaines de Mo et quelques secondes : une page en demande plusieurs à la fois
+    (primes, classements, Wanted), servies par les threads d'un même worker, et chacune la refaisait de son
+    côté, autant de copies en mémoire, que le worker ne rendait plus (prod, 20 décembre : le serveur de 2 Go
+    à court de mémoire, un worker tué). Un seul thread la calcule, les autres attendent et prennent la
+    sienne ; elle resert tant qu'aucun instantané n'a changé, `LATEST_TTL` au plus."""
+    global _latest
+    with _latest_lock:
+        version = _latest_version()
+        if _latest is not None and _latest[0] == version and time.monotonic() - _latest[1] < LATEST_TTL:
+            return _latest[2]
+        _latest = None  # l'ancienne fusion n'est plus tenue pendant le calcul de la nouvelle
+        result = _merge_latest_snapshots()
+        _latest = (version, time.monotonic(), result)
+        return result
+
+
+def _merge_latest_snapshots() -> dict[int, MergedSnapshot]:
+    """Une requête pour la liste des instantanés, sans leur contenu, puis le contenu de ceux qui servent
+    (`_load_latest_data`)."""
     per_character: dict[int, list[CharacterSnapshot]] = {}
     queryset = (
         CharacterSnapshot.objects.filter(

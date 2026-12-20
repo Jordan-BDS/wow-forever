@@ -92,11 +92,24 @@ class TestInstalls:
         import_for(member, thrall())
         thrall_char = Character.objects.get(name="Thrall")
         assert thrall_char.snapshots.filter(status__in=progress.APPLIED).count() == 2
-        with django_assert_num_queries(2):  # la liste sans contenu, puis le contenu du dernier
+        # La version des instantanés, la liste sans contenu, puis le contenu du dernier.
+        with django_assert_num_queries(3):
             merged = progress.latest_snapshots()[thrall_char.pk]
             assert merged.data["counters"]["deaths"] == 14
         with django_assert_num_queries(2):
             assert progress.latest_snapshot(thrall_char).data["counters"]["deaths"] == 14
+
+    def test_the_merge_is_shared_until_a_snapshot_changes(self, member, django_assert_num_queries):
+        import_for(member, thrall())
+        first = progress.latest_snapshots()
+        with django_assert_num_queries(1):  # la version seule : la fusion déjà faite resert
+            assert progress.latest_snapshots() is first
+        fresh = thrall()
+        fresh["exported_at"] = EXPORTED + 3600
+        fresh["counters"]["deaths"] = 20
+        import_for(member, fresh)
+        thrall_char = Character.objects.get(name="Thrall")
+        assert progress.latest_snapshots()[thrall_char.pk].data["counters"]["deaths"] == 20
 
     def test_counters_journal_and_state_are_merged_across_installs(self, member):
         import_for(member, thrall(), install="pc-fixe")

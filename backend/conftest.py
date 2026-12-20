@@ -3,12 +3,14 @@ from django.core.cache import cache
 from rest_framework.test import APIClient
 
 from apps.accounts.models import SiteRole, User
+from apps.gamesync import progress
 
 
 @pytest.fixture(autouse=True)
 def _empty_cache():
     # Le cache est en mémoire du processus : sans cela, une réponse gardée passerait d'un test au suivant.
     cache.clear()
+    progress.reset_latest_snapshots()  # la fusion des instantanés est gardée par le processus, elle aussi
 
 
 @pytest.fixture

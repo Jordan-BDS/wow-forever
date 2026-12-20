@@ -333,6 +333,7 @@ def addon_errors(days: int = 7, limit: int = 100) -> list[dict]:
         ImportBatch.objects.filter(received_at__gte=since)
         .exclude(errors=[])
         .select_related("user", "device")
+        .defer("code", "summary")  # l'export brut, des dizaines de Ko par envoi, et des milliers d'envois
         .order_by("-received_at")
     )
     seen: set[tuple] = set()
