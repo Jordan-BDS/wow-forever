@@ -309,6 +309,38 @@ class TestRead:
             None,
         )
 
+    def test_kept_comparisons_share_one_record_per_item(self, api_client, as_user, gm, scans):
+        as_user(gm)
+        for since in ("prev", "week"):
+            api_client.get("/api/sync/auctions/", {"since": since})
+        (rows, _), (older, _) = [(kept[1], kept[2]) for kept in auctions._COMPARED.values()]
+        # Par nom, sans la casse : « Objet 99999 », « Étoffe de laine », « Étoffe de lin ».
+        assert [r.item_id for r in rows] == [r.item_id for r in older] == [99999, 2592, 2589]
+        assert all(a.info is b.info for a, b in zip(rows, older, strict=True))
+        unknown, _, linen = rows
+        assert (linen.previous_price, older[2].previous_price) == (80, 50)
+        # Une ligne ne garde que ses nombres : le reste est lu sur la fiche ou calculé.
+        assert not hasattr(linen, "__dict__")
+        assert (linen.change, linen.listed_change, linen.moved) == (25.0, -3, 240)
+        assert (unknown.change, unknown.listed_change, unknown.moved) == (None, None, None)
+
+    def test_a_name_fixed_in_the_index_shows_once_the_records_expire(
+        self, api_client, as_user, gm, scans, monkeypatch
+    ):
+        as_user(gm)
+        clock = [5000.0]
+        monkeypatch.setattr(auctions.time, "monotonic", lambda: clock[0])
+
+        def name():
+            rows = api_client.get("/api/sync/auctions/", {"q": "2589"}).json()["results"]
+            return rows[0]["name"]
+
+        assert name() == "Étoffe de lin"
+        Item.objects.filter(id=2589).update(name="Étoffe de lin épaisse")
+        assert name() == "Étoffe de lin"  # la comparaison gardée, et ses fiches
+        clock[0] += auctions.ROWS_TTL
+        assert name() == "Étoffe de lin épaisse"
+
     def test_baseline_search_sort_and_house(self, api_client, as_user, gm, scans):
         as_user(gm)
         week = api_client.get("/api/sync/auctions/", {"since": "week", "sort": "up"}).json()

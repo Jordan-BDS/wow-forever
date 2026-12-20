@@ -401,24 +401,111 @@ def _fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
-def _movement(price: int, listed: int | None, previous: tuple[int, int | None] | None) -> dict:
-    """Mouvement d'un objet entre le scan de référence et le dernier, d'après le nombre d'enchères : c'est une
-    estimation. Une enchère disparue a pu être vendue, annulée ou avoir expiré, et le scan ne compte que des
-    enchères, pas des quantités. `moved` : valeur en cuivre, une unité par enchère au prix le plus bas (celui
-    de référence pour des enchères parties, le prix actuel pour des enchères arrivées)."""
-    previous_listed = previous[1] if previous else None
-    if listed is None or previous_listed is None:
-        return {"previous_listed": previous_listed, "listed_change": None, "moved": None}
-    delta = listed - previous_listed
-    unit = previous[0] if delta < 0 else price
-    return {"previous_listed": previous_listed, "listed_change": delta, "moved": abs(delta) * unit}
+class _ItemInfo:
+    """Ce qui, dans une ligne de la liste, ne dépend que de l'objet : une fiche par objet, que toutes les
+    comparaisons gardées se partagent (`_infos`)."""
+
+    __slots__ = ("icon_url", "item_id", "kind", "known", "name", "quality", "search")
+
+    def __init__(self, item_id: int, item: dict | None) -> None:
+        self.item_id = item_id
+        self.name = item["name"] if item else f"Objet {item_id}"
+        self.known = item is not None
+        # Ce que la recherche parcourt : le nom français et le nom anglais (le client du jeu peut être dans
+        # l'une ou l'autre langue), sans accents. Pas dans la réponse.
+        self.search = _fold(f"{item['name']}\n{item['name_en']}") if item else ""
+        # Ce que le filtre par type lit : classe, sous-classe et emplacement. Pas dans la réponse.
+        self.kind = (item["class_id"], item["subclass_id"], item["inventory_type"]) if item else None
+        self.quality = item["quality"] if item else 1
+        self.icon_url = icon_url(item["icon"]) if item else ""
+
+
+class _Row:
+    """Un objet du dernier scan face au scan de référence. Une comparaison en garde une par objet, des
+    milliers : la ligne ne tient que ses nombres et renvoie à la fiche de l'objet, le reste se calcule à la
+    lecture. En dictionnaires de quinze champs, nom, icône et texte de recherche recopiés dans chaque
+    comparaison, trois comparaisons pesaient 21 Mo (prod, 20 décembre, 7600 objets) : 7,6 Mo."""
+
+    __slots__ = ("gone", "info", "listed", "previous_listed", "previous_price", "price")
+
+    def __init__(
+        self,
+        info: _ItemInfo,
+        price: int,
+        listed: int | None,
+        previous: tuple[int, int | None] | None,
+        gone: bool,
+    ) -> None:
+        self.info = info
+        self.price = price
+        self.listed = listed
+        self.previous_price = previous[0] if previous else None
+        self.previous_listed = previous[1] if previous else None
+        self.gone = gone  # absent du dernier scan : son dernier prix connu, zéro enchère
+
+    @property
+    def item_id(self) -> int:
+        return self.info.item_id
+
+    @property
+    def name(self) -> str:
+        return self.info.name
+
+    @property
+    def change(self) -> float | None:
+        """Variation du prix en pour cent ; aucune sans prix de référence, ni pour un objet disparu."""
+        previous = self.previous_price
+        if not previous or self.gone:
+            return None
+        return round((self.price - previous) * 100 / previous, 1)
+
+    @property
+    def listed_change(self) -> int | None:
+        """Mouvement de l'objet entre le scan de référence et le dernier, d'après le nombre d'enchères :
+        c'est une estimation. Une enchère disparue a pu être vendue, annulée ou avoir expiré, et le scan ne
+        compte que des enchères, pas des quantités."""
+        if self.listed is None or self.previous_listed is None:
+            return None
+        return self.listed - self.previous_listed
+
+    @property
+    def moved(self) -> int | None:
+        """Valeur du mouvement en cuivre, une unité par enchère au prix le plus bas : celui de référence pour
+        des enchères parties, le prix actuel pour des enchères arrivées."""
+        delta = self.listed_change
+        if delta is None:
+            return None
+        return abs(delta) * (self.previous_price if delta < 0 else self.price)
+
+    def shown(self) -> dict:
+        """La ligne telle que la réponse la donne."""
+        info = self.info
+        return {
+            "item_id": info.item_id,
+            "name": info.name,
+            "known": info.known,
+            "quality": info.quality,
+            "icon_url": info.icon_url,
+            "price": self.price,
+            "listed": self.listed,
+            "previous_price": self.previous_price,
+            "change": self.change,
+            "gone": self.gone,
+            "previous_listed": self.previous_listed,
+            "listed_change": self.listed_change,
+            "moved": self.moved,
+        }
 
 
 # Les comparaisons gardées : (dernier scan, référence) → (échéance, lignes, disparus). Dans la mémoire du
 # processus et non dans le cache de Django : celui-ci recopie la valeur à chaque lecture (6 000 lignes, 6 Mo
 # et 5 ms par requête, sur un serveur de 2 Go). Les lignes sont donc partagées entre les requêtes : à lire
 # seulement.
-_COMPARED: dict[tuple[int, int], tuple[float, list[dict], list[dict]]] = {}
+_COMPARED: dict[tuple[int, int], tuple[float, list[_Row], list[_Row]]] = {}
+# Les fiches des objets que ces lignes désignent : (échéance, objet → fiche). Refaites après `ROWS_TTL`, pour
+# qu'un nom corrigé dans l'index arrive : une comparaison faite juste avant garde les anciennes jusqu'à sa
+# propre échéance, un nom peut donc dater de deux `ROWS_TTL` au plus.
+_INFOS: tuple[float, dict[int, _ItemInfo]] = (0.0, {})
 # Un worker sert plusieurs requêtes à la fois (threads) : une seule compare, les autres attendent son résultat
 # au lieu de relire les deux mêmes scans chacune de son côté.
 _COMPARING = threading.Lock()
@@ -426,10 +513,27 @@ _COMPARING = threading.Lock()
 
 def forget_comparisons() -> None:
     """Oublie les comparaisons gardées (tests : les identifiants de scan y sont réutilisés)."""
+    global _INFOS
     _COMPARED.clear()
+    _INFOS = (0.0, {})
 
 
-def _compared(latest: AuctionScan, baseline: AuctionScan | None) -> tuple[list[dict], list[dict]]:
+def _infos(ids) -> dict[int, _ItemInfo]:
+    """La fiche de chacun de ces objets, lue dans l'index pour ceux qui n'en ont pas encore. Appelé sous
+    `_COMPARING`."""
+    global _INFOS
+    if _INFOS[0] <= time.monotonic():
+        _INFOS = (time.monotonic() + ROWS_TTL, {})
+    infos = _INFOS[1]
+    missing = [item_id for item_id in ids if item_id not in infos]
+    if missing:
+        found = _items(missing)
+        for item_id in missing:
+            infos[item_id] = _ItemInfo(item_id, found.get(item_id))
+    return infos
+
+
+def _compared(latest: AuctionScan, baseline: AuctionScan | None) -> tuple[list[_Row], list[_Row]]:
     """Chaque objet du dernier scan avec son prix de référence, par nom ; puis les objets du scan de référence
     absents du dernier (plus aucune enchère), montrés par les seuls tris de mouvements. Gardé `ROWS_TTL` :
     filtrer, trier ou changer de page ne relit pas les deux scans. Les listes rendues sont partagées :
@@ -438,51 +542,26 @@ def _compared(latest: AuctionScan, baseline: AuctionScan | None) -> tuple[list[d
         return _compared_locked(latest, baseline)
 
 
-def _compared_locked(latest: AuctionScan, baseline: AuctionScan | None) -> tuple[list[dict], list[dict]]:
+def _compared_locked(latest: AuctionScan, baseline: AuctionScan | None) -> tuple[list[_Row], list[_Row]]:
     key = (latest.pk, baseline.pk if baseline else 0)
     kept = _COMPARED.get(key)
     if kept is not None and kept[0] > time.monotonic():
         return kept[1], kept[2]
     current = _prices(latest)
     before = _prices(baseline) if baseline else {}
-    names = _items(current.keys() | before.keys())
-
-    def row(item_id: int, price: int, listed: int | None, previous, gone: bool) -> dict:
-        item = names.get(item_id)
-        previous_price = previous[0] if previous else None
-        return {
-            "item_id": item_id,
-            "name": item["name"] if item else f"Objet {item_id}",
-            "known": item is not None,
-            # Ce que la recherche parcourt : le nom français et le nom anglais (le client du jeu peut être
-            # dans l'une ou l'autre langue), sans accents. Retiré de la réponse.
-            "search": _fold(f"{item['name']}\n{item['name_en']}") if item else "",
-            # Ce que le filtre par type lit : classe, sous-classe et emplacement. Retiré de la réponse.
-            "kind": (item["class_id"], item["subclass_id"], item["inventory_type"]) if item else None,
-            "quality": item["quality"] if item else 1,
-            "icon_url": icon_url(item["icon"]) if item else "",
-            "price": price,
-            "listed": listed,
-            "previous_price": previous_price,
-            "change": round((price - previous_price) * 100 / previous_price, 1)
-            if previous_price and not gone
-            else None,
-            "gone": gone,
-            **_movement(price, listed, previous),
-        }
-
+    infos = _infos(current.keys() | before.keys())
     rows = [
-        row(item_id, price, listed, before.get(item_id), False)
+        _Row(infos[item_id], price, listed, before.get(item_id), False)
         for item_id, (price, listed) in current.items()
     ]
     # Disparus : leur dernier prix connu, zéro enchère.
     gone = [
-        row(item_id, previous[0], 0, previous, True)
+        _Row(infos[item_id], previous[0], 0, previous, True)
         for item_id, previous in before.items()
         if item_id not in current
     ]
-    rows.sort(key=lambda r: r["name"].lower())
-    gone.sort(key=lambda r: r["name"].lower())
+    rows.sort(key=lambda r: r.name.lower())
+    gone.sort(key=lambda r: r.name.lower())
     _COMPARED.pop(key, None)
     while len(_COMPARED) >= ROWS_KEPT:  # la plus proche de son échéance s'en va
         del _COMPARED[min(_COMPARED, key=lambda k: _COMPARED[k][0])]
@@ -584,31 +663,32 @@ def overview(
     if favorites:
         # Un favori sans enchère reste dans la liste : c'est justement lui qu'on guette.
         pool = rows if sort in MOVEMENT_SORTS else rows + gone
-        rows = [r for r in pool if r["item_id"] in followed]
+        rows = [r for r in pool if r.item_id in followed]
         if sort == "name":
-            rows.sort(key=lambda r: r["name"].lower())
+            rows.sort(key=lambda r: r.name.lower())
 
     if in_category:
-        rows = [r for r in rows if r["kind"] is not None and in_category(r["kind"])]
+        rows = [r for r in rows if r.info.kind is not None and in_category(r.info.kind)]
     needle = _fold(" ".join(q.split()))
     if needle:
-        rows = [r for r in rows if needle in r["search"] or needle == str(r["item_id"])]
+        rows = [r for r in rows if needle in r.info.search or needle == str(r.item_id)]
     if sort == "name":
         # L'ordre du cache est de A à Z ; une copie, pour ne pas le retourner.
         rows = rows[::-1] if down else rows
     elif sort == "price":
-        rows = sorted(rows, key=lambda r: (-r["price"] if down else r["price"], r["name"]))
+        rows = sorted(rows, key=lambda r: (-r.price if down else r.price, r.name))
     elif sort == "listed":
-        rows = sorted(rows, key=lambda r: (-(r["listed"] or 0) if down else (r["listed"] or 0), r["name"]))
+        rows = sorted(rows, key=lambda r: (-(r.listed or 0) if down else (r.listed or 0), r.name))
     elif sort in ("up", "down"):
         # Les objets sans prix de référence n'ont pas de variation : ils sortent de ces deux tris.
-        rows = [r for r in rows if r["change"] is not None]
-        rows.sort(key=lambda r: (-r["change"] if sort == "up" else r["change"], r["name"]))
+        changed = [(change, r) for r in rows if (change := r.change) is not None]
+        changed.sort(key=lambda pair: (-pair[0] if sort == "up" else pair[0], pair[1].name))
+        rows = [r for _, r in changed]
     elif sort in MOVEMENT_SORTS:
         # Enchères parties (« sold ») ou arrivées (« posted »), les plus grosses valeurs estimées d'abord.
         sign = -1 if sort == "sold" else 1
-        rows = [r for r in rows if r["listed_change"] is not None and r["listed_change"] * sign > 0]
-        rows.sort(key=lambda r: (-r["moved"], -abs(r["listed_change"]), r["name"]))
+        rows = [r for r in rows if (delta := r.listed_change) is not None and delta * sign > 0]
+        rows.sort(key=lambda r: (-r.moved, -abs(r.listed_change), r.name))
 
     pages = max(1, -(-len(rows) // PAGE_SIZE))
     page = min(max(1, page), pages)
@@ -625,10 +705,10 @@ def overview(
         "pages": pages,
         "results": [
             {
-                **{k: v for k, v in r.items() if k not in ("search", "kind")},
-                "favorite": r["item_id"] in followed,
-                "buy_price": followed.get(r["item_id"], (None, None))[0],
-                "sell_price": followed.get(r["item_id"], (None, None))[1],
+                **r.shown(),
+                "favorite": r.item_id in followed,
+                "buy_price": followed.get(r.item_id, (None, None))[0],
+                "sell_price": followed.get(r.item_id, (None, None))[1],
             }
             for r in rows[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
         ],
