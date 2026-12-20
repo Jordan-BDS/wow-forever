@@ -25,6 +25,7 @@ from django.utils import timezone
 from apps.characters.models import Character
 from apps.gamedata.models import Item
 
+from . import memory
 from .models import CharacterSnapshot, ImportBatch, SnapshotStatus
 from .services import PARIS
 
@@ -143,20 +144,10 @@ def latest_snapshots() -> dict[int, MergedSnapshot]:
         _latest = None  # l'ancienne fusion n'est plus tenue pendant le calcul de la nouvelle
         result = _merge_latest_snapshots()
         _latest = (version, time.monotonic(), result)
-        _release_freed_memory()
+        # La glibc garde ce que la fusion a libéré au milieu de son tas : après chaque fusion le worker
+        # restait 70 Mo plus haut (prod, 20 décembre : 235 Mo après quelques fusions, 163 en le rendant).
+        memory.release(force=True)
         return result
-
-
-def _release_freed_memory() -> None:
-    """Rend au système la mémoire que la fusion a libérée. La glibc garde pour elle les blocs libérés au
-    milieu de son tas : après chaque fusion le worker restait 70 Mo plus haut (prod, 20 décembre : 235 Mo
-    après quelques fusions, 163 en le lui demandant). Sans effet ailleurs que sous Linux avec la glibc."""
-    try:
-        import ctypes
-
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
-    except (OSError, AttributeError):
-        pass
 
 
 def _merge_latest_snapshots() -> dict[int, MergedSnapshot]:
