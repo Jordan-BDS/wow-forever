@@ -70,6 +70,10 @@ def _latest_per_install(snapshots) -> list[CharacterSnapshot]:
 
 
 DATA_BATCH = 200  # instantanés dont le contenu est lu par requête
+# Ce que la liste des instantanés ne lit pas : leur contenu (lu ensuite pour les seuls qui servent), et de
+# l'envoi qui les a portés, que l'installation (`install_id`) ; son export brut (`code`, des dizaines de Ko)
+# était lu pour chacun des milliers d'instantanés, des centaines de Mo à chaque fusion.
+UNREAD = ("data", "batch__code", "batch__summary", "batch__errors")
 
 
 def _load_latest_data(groups: list[list[CharacterSnapshot]]) -> None:
@@ -90,7 +94,7 @@ def latest_snapshot(character: Character) -> MergedSnapshot | None:
     snapshots = list(
         CharacterSnapshot.objects.filter(character=character, status__in=APPLIED)
         .select_related("batch")
-        .defer("data")
+        .defer(*UNREAD)
         .order_by("-exported_at")
     )
     _load_latest_data([snapshots])
@@ -145,7 +149,7 @@ def _merge_latest_snapshots() -> dict[int, MergedSnapshot]:
             status__in=APPLIED, character__isnull=False, character__owner__is_active=True
         )
         .select_related("batch", "character__owner", "character__player_class")
-        .defer("data")
+        .defer(*UNREAD)
         .order_by("-exported_at")
     )
     for snapshot in queryset:
@@ -271,40 +275,65 @@ GUARDED_PVP = ("bg", "hk_lifetime")
 
 def _max(a: Any, b: Any, key: str = "") -> Any:
     """Le plus grand de deux états d'une même installation : dictionnaires clé à clé, nombres au maximum
-    (`first` au minimum), listes réunies (sans doublon), texte conservé."""
+    (`first` au minimum), listes réunies (sans doublon), texte conservé. Rien n'est copié : `a` lui-même
+    quand `b` n'apporte rien, sinon un nouveau dictionnaire ou une nouvelle liste qui reprend tels quels les
+    éléments de `a` et de `b` inchangés. Le résultat se lit, il ne se modifie pas."""
     if isinstance(a, dict) and isinstance(b, dict):
-        out = {k: deepcopy(v) for k, v in a.items()}
+        if a == b:  # le cas des jours passés du journal : comparés d'un bloc, sans les parcourir
+            return a
+        out = None
         for k, v in b.items():
-            out[k] = _max(out[k], v, k) if k in out else deepcopy(v)
-        return out
+            value = _max(a[k], v, k) if k in a else v
+            if k not in a or value is not a[k]:
+                if out is None:
+                    out = dict(a)
+                out[k] = value
+        return a if out is None else out
     if isinstance(a, list) and isinstance(b, list):
+        if not b or a == b:
+            return a
         seen = {json.dumps(e, sort_keys=True) for e in a}
-        return deepcopy(a) + [deepcopy(e) for e in b if json.dumps(e, sort_keys=True) not in seen]
+        extra = [e for e in b if json.dumps(e, sort_keys=True) not in seen]
+        return a + extra if extra else a
     if _is_number(a) and _is_number(b):
-        return min(a, b) if key == "first" else max(a, b)
+        if key == "first":
+            return a if a <= b else b
+        return a if a >= b else b
     if a in (None, "", {}, []):
-        return deepcopy(b)
-    return deepcopy(a)
+        return a if b == a else b
+    return a
 
 
 def _guarded(data: dict, base: dict) -> dict | None:
     """`data`, l'export le plus récent d'une installation, relevé au niveau de `base`, l'export de la même
-    installation que sa marque désigne : None si rien ne manquait (le cas normal), sinon l'état relevé, qui
-    reprend la marque de la base (celle que porte `data` vient d'une complétion qui a perdu des chiffres)."""
-    guarded = deepcopy(data)
+    installation que sa marque désigne : None si rien ne manquait, sinon l'état relevé, qui reprend la marque
+    de la base (celle que porte `data` vient d'une complétion qui a perdu des chiffres).
+
+    Il manque presque toujours des événements : l'addon n'en garde que les plus récents, la base a ceux qu'il
+    a jetés depuis. L'état relevé n'est pas une copie : il reprend tels quels les champs de `data` et de
+    `base` inchangés (copier tout l'instantané, journal compris, prenait 80 % de `latest_snapshots`)."""
+    changes: dict[str, Any] = {}
     for key in GUARDED_KEYS:
-        if key in base:
-            value = _max(data.get(key), base[key], key)
-            if key in data or value not in (None, {}, []):
-                guarded[key] = value
+        if key not in base:
+            continue
+        if key in data:
+            value = _max(data[key], base[key], key)
+            if value is not data[key]:
+                changes[key] = value
+        elif base[key] not in (None, {}, []):
+            changes[key] = base[key]
     base_pvp = {
         k: v for k, v in _dict(base.get("pvp")).items() if k in GUARDED_PVP and v not in (None, {}, 0)
     }
     if base_pvp:
         pvp = _dict(data.get("pvp"))
-        guarded["pvp"] = {**pvp, **{k: _max(pvp.get(k), v, k) for k, v in base_pvp.items()}}
-    if guarded == data:
+        raised = {k: _max(pvp.get(k), v, k) for k, v in base_pvp.items()}
+        same = isinstance(data.get("pvp"), dict) and all(k in pvp and raised[k] is pvp[k] for k in raised)
+        if not same:
+            changes["pvp"] = {**pvp, **raised}
+    if not changes:
         return None
+    guarded = {**data, **changes}
     if "seed" in base:
         guarded["seed"] = deepcopy(base["seed"])
     else:
