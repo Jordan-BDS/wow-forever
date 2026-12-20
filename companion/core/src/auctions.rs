@@ -2,8 +2,8 @@
 //! (`ahPrices`, par hôtel : `prices`, `listed`, `time`). Le compagnon de qui en a le droit sur le site (tout membre)
 //! envoie chaque nouveau scan ; chez les autres, rien n'est lu ni envoyé. Notre addon n'y est pour rien.
 //!
-//! Auctionator est lu de la même façon (`AUCTIONATOR_PRICE_DATABASE`, par royaume : une chaîne CBOR écrite par
-//! le client). Sa base ne date pas ses scans à la seconde, seulement au jour : le scan envoyé est le dernier jour
+//! Auctionator est lu de la même façon (`AUCTIONATOR_PRICE_DATABASE`, par royaume : une chaîne CBOR, ou depuis
+//! Auctionator 360 une table de chaînes CBOR marquée `serialized`). Sa base ne date pas ses scans à la seconde, seulement au jour : le scan envoyé est le dernier jour
 //! où une bonne part de la base a été vue (un scan complet, pas une recherche). Il est daté de l'heure à laquelle
 //! Auctionator dit avoir lancé son dernier scan complet (`AUCTIONATOR_SAVEDVARS`, même fichier), si elle tombe
 //! dans ce jour, et il part une fois par scan. Sans cette heure, rien ne part (0.7.21 ; avant, il était daté de
@@ -351,21 +351,117 @@ fn unread(house: String, kind: &'static str, note: String) -> AuctionatorRealm {
     }
 }
 
-/// Lit `Auctionator.lua` : par royaume, le dernier scan complet ou la raison de son absence. Par objet, la base
-/// garde le dernier prix vu (`m`) et les jours où il a été vu (`h`). Le scan : les objets vus pour la dernière
-/// fois le jour le plus récent qui en compte assez (`AUCTIONATOR_MIN_ITEMS` et le tiers de la base) ; des
-/// recherches à la main ne font pas un scan.
+/// La base d'un royaume en cours de lecture, écrite en table Lua : par Auctionator 360, une liste de chaînes CBOR
+/// (« parts », 10 000 objets au plus chacune) marquée `serialized = true`.
+struct RealmBlock {
+    house: String,
+    /// Les chaînes de la table, décodées de leur écriture Lua.
+    parts: Vec<Vec<u8>>,
+    /// Profondeur des tables ouvertes dans celle du royaume.
+    depth: usize,
+    /// Un objet écrit sous sa clé, en table Lua ou en chaîne : la base n'est pas une liste de parties.
+    tables: bool,
+    /// Une chaîne de la table coupée.
+    cut: bool,
+}
+
+/// La valeur d'une ligne `["clé"] = valeur,` ou `[1] = valeur,`, ou la ligne entière pour un élément de liste.
+fn line_value(line: &[u8]) -> &[u8] {
+    const ASSIGN: &[u8] = b"] = ";
+    if line.starts_with(b"[") {
+        if let Some(at) = line
+            .windows(ASSIGN.len())
+            .position(|window| window == ASSIGN)
+        {
+            return &line[at + ASSIGN.len()..];
+        }
+    }
+    line
+}
+
+/// Le contenu d'une chaîne Lua écrite sur une ligne par le client (`"…",`, suivie ou non de `-- [n]`), ou rien si
+/// elle est coupée.
+fn lua_string(value: &[u8]) -> Option<Vec<u8>> {
+    let body = value.strip_prefix(b"\"")?;
+    let mut body = body.trim_ascii_end();
+    if body.ends_with(b"]") {
+        if let Some(at) = body.windows(7).rposition(|window| window == b"\", -- [") {
+            body = &body[..=at];
+        }
+    }
+    let body = body.strip_suffix(b",").unwrap_or(body);
+    let body = body.strip_suffix(b"\"")?;
+    // Un guillemet final échappé (`\"`) n'est pas la fin de la chaîne.
+    let escapes = body.iter().rev().take_while(|byte| **byte == b'\\').count();
+    (escapes % 2 == 0).then(|| lua_unescape(body))
+}
+
+/// Les entrées d'une chaîne CBOR de la base, ou pourquoi elle est illisible. `None` dans `Ok` : la chaîne est le
+/// CBOR `null` (Auctionator 360 en écrit une sous la clé `[0]`), sans entrée.
+fn cbor_entries(data: &[u8]) -> Result<Option<Vec<(Cbor, Cbor)>>, String> {
+    if data == [0xf6] {
+        return Ok(None);
+    }
+    let mut reader = CborReader { data, pos: 0 };
+    match reader.value(0) {
+        Some(Cbor::Map(entries)) => Ok(Some(entries)),
+        _ => Err(format!(
+            "chaîne de {} octets illisible (pas du CBOR, premier octet {}) : autre format de base",
+            data.len(),
+            data.first().copied().unwrap_or(0)
+        )),
+    }
+}
+
+/// Une base de royaume écrite en table Lua, lue jusqu'au bout.
+fn realm_from_block(block: RealmBlock) -> AuctionatorRealm {
+    let house = block.house;
+    if block.tables {
+        return unread(
+            house,
+            "unreadable",
+            "base écrite objet par objet, non sérialisée en parties : format d'une autre version d'Auctionator, pas lu"
+                .to_string(),
+        );
+    }
+    if block.cut {
+        return unread(
+            house,
+            "unreadable",
+            "chaîne de la base coupée (fichier en cours d'écriture ?)".to_string(),
+        );
+    }
+    let mut entries = Vec::new();
+    for (index, part) in block.parts.iter().enumerate() {
+        match cbor_entries(part) {
+            Ok(found) => entries.extend(found.unwrap_or_default()),
+            Err(note) => {
+                let note = format!("partie {} sur {} : {note}", index + 1, block.parts.len());
+                return unread(house, "unreadable", note);
+            }
+        }
+    }
+    realm_from_entries(house, &entries)
+}
+
+/// Lit `Auctionator.lua` : par royaume, le dernier scan complet ou la raison de son absence. La base d'un
+/// royaume est une chaîne CBOR (Auctionator jusqu'à la 309 au moins), ou une table Lua de chaînes CBOR marquée
+/// `serialized` (Auctionator 360). Le client écrit ses tables sans indentation : on suit la profondeur des
+/// accolades. Par objet, la base garde le dernier prix vu (`m`) et les jours où il a été vu (`h`). Le scan : les
+/// objets vus pour la dernière fois le jour le plus récent qui en compte assez (`AUCTIONATOR_MIN_ITEMS` et le tiers
+/// de la base) ; des recherches à la main ne font pas un scan.
 pub fn read_auctionator(lua: &[u8]) -> AuctionatorFile {
     const KEY_END: &[u8] = b"\"] = ";
     const VERSION: &[u8] = b"__dbversion\"] = ";
     let mut file = AuctionatorFile::default();
+    let mut block: Option<RealmBlock> = None;
     for line in lua.split(|byte| *byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if !file.found {
             // Les variables sont écrites dans l'ordre du .toc : l'état d'Auctionator, avec l'heure de son
             // dernier scan, vient avant la base de prix.
             for key in AUCTIONATOR_SCAN_TIMES.iter() {
-                let Some(number) = line.strip_prefix(*key) else {
+                let Some(number) = line.trim_ascii_start().strip_prefix(*key) else {
                     continue;
                 };
                 let digits: Vec<u8> = number
@@ -379,10 +475,36 @@ pub fn read_auctionator(lua: &[u8]) -> AuctionatorFile {
             file.found = line.starts_with(b"AUCTIONATOR_PRICE_DATABASE = {");
             continue;
         }
+        let line = line.trim_ascii_start();
+        if let Some(open) = block.as_mut() {
+            if line.starts_with(b"}") {
+                if open.depth == 0 {
+                    file.realms.push(realm_from_block(block.take().unwrap()));
+                } else {
+                    open.depth -= 1;
+                }
+                continue;
+            }
+            let value = line_value(line);
+            if open.depth == 0 && line.starts_with(b"[\"") && value.starts_with(b"\"") {
+                // Une chaîne sous une clé de texte : un objet sérialisé à lui seul, pas une partie de la base.
+                open.tables = true;
+            } else if open.depth == 0 && value.starts_with(b"\"") {
+                match lua_string(value) {
+                    Some(part) => open.parts.push(part),
+                    None => open.cut = true,
+                }
+            } else if value.trim_ascii_end() == b"{" {
+                open.depth += 1;
+                open.tables = true;
+            }
+            // Le reste (`["serialized"] = true`, des nombres) ne dit rien des prix.
+            continue;
+        }
         if line.starts_with(b"}") {
             break;
         }
-        // ["royaume"] = "…",
+        // ["royaume"] = "…", ou ["royaume"] = {
         let Some(rest) = line.strip_prefix(b"[\"") else {
             continue;
         };
@@ -403,17 +525,25 @@ pub fn read_auctionator(lua: &[u8]) -> AuctionatorFile {
         };
         let house = String::from_utf8_lossy(&rest[..split]).into_owned();
         let value = &rest[split + KEY_END.len()..];
-        let Some(body) = value.strip_prefix(b"\"") else {
-            let note = if value.starts_with(b"{") {
-                "base écrite en table Lua et non en chaîne : format d'une autre version d'Auctionator, pas lu"
-            } else {
-                "valeur inattendue à la place de la base de prix"
-            };
-            file.realms.push(unread(house, "unreadable", note.to_string()));
+        if value.trim_ascii_end() == b"{" {
+            block = Some(RealmBlock {
+                house,
+                parts: Vec::new(),
+                depth: 0,
+                tables: false,
+                cut: false,
+            });
             continue;
-        };
-        let body = body.strip_suffix(b",").unwrap_or(body);
-        let Some(body) = body.strip_suffix(b"\"") else {
+        }
+        if !value.starts_with(b"\"") {
+            file.realms.push(unread(
+                house,
+                "unreadable",
+                "valeur inattendue à la place de la base de prix".to_string(),
+            ));
+            continue;
+        }
+        let Some(data) = lua_string(value) else {
             file.realms.push(unread(
                 house,
                 "unreadable",
@@ -421,101 +551,110 @@ pub fn read_auctionator(lua: &[u8]) -> AuctionatorFile {
             ));
             continue;
         };
-        let data = lua_unescape(body);
-        let mut reader = CborReader {
-            data: &data,
-            pos: 0,
+        let realm = match cbor_entries(&data) {
+            Ok(entries) => realm_from_entries(house, &entries.unwrap_or_default()),
+            Err(note) => unread(house, "unreadable", note),
         };
-        let Some(Cbor::Map(entries)) = reader.value(0) else {
-            let note = format!(
-                "chaîne de {} octets illisible (pas du CBOR, premier octet {}) : autre format de base",
-                data.len(),
-                data.first().copied().unwrap_or(0)
-            );
-            file.realms.push(unread(house, "unreadable", note));
-            continue;
-        };
-        // (objet, dernier jour vu, dernier prix)
-        let mut rows: Vec<(u32, u64, u64)> = Vec::new();
-        let mut per_day: std::collections::BTreeMap<u64, usize> = Default::default();
-        for (key, value) in &entries {
-            let Some(id) = key_number(key).and_then(|n| u32::try_from(n).ok()) else {
-                continue;
-            };
-            let Cbor::Map(fields) = value else {
-                continue;
-            };
-            let Some(Cbor::Int(price)) = field(fields, b"m") else {
-                continue;
-            };
-            let Some(Cbor::Map(days)) = field(fields, b"h") else {
-                continue;
-            };
-            let Some(last) = days.iter().filter_map(|(day, _)| key_number(day)).max() else {
-                continue;
-            };
-            if id == 0 || *price == 0 {
-                continue;
-            }
-            rows.push((id, last, *price));
-            *per_day.entry(last).or_insert(0) += 1;
-        }
-        let total = rows.len();
-        let Some(day) = per_day
-            .iter()
-            .rev()
-            .find(|(_, count)| **count >= AUCTIONATOR_MIN_ITEMS && **count * 3 >= total)
-            .map(|(day, _)| *day)
-        else {
-            let note = match per_day.iter().max_by_key(|(_, count)| **count) {
-                Some((best, count)) => {
-                    let mut note = format!(
-                        "pas de scan complet : {total} objets lisibles sur {} entrées, le jour le plus fourni ({best}) en compte {count} ; il en faut {AUCTIONATOR_MIN_ITEMS} et le tiers de la base",
-                        entries.len()
-                    );
-                    // Le jour le plus récent, s'il n'est pas le plus fourni : un scan du jour resté trop court
-                    // se voit ici.
-                    if let Some((latest, seen)) = per_day.iter().next_back().filter(|(day, _)| *day != best) {
-                        note.push_str(&format!(" ; le jour le plus récent ({latest}) en compte {seen}"));
-                    }
-                    note
-                }
-                None => format!("aucun objet lisible sur {} entrées de la base", entries.len()),
-            };
-            file.realms.push(unread(house, "no_scan", note));
-            continue;
-        };
-        let mut items: Vec<(u32, u64, Option<u32>)> = rows
-            .iter()
-            .filter(|row| row.1 == day)
-            .map(|row| (row.0, row.2, None))
-            .collect();
-        items.sort();
-        let mut note = format!(
-            "{} objets vus le dernier jour de scan, sur {total} dans la base",
-            items.len()
-        );
-        // Ce qui a été revu depuis ce jour, sans faire un scan complet : des recherches à la main, ou un scan
-        // resté trop court (interrompu). Sans cela, une « base trop ancienne » ne disait pas si le joueur
-        // avait tenté un scan depuis.
-        let since: usize = per_day.range(day + 1..).map(|(_, count)| *count).sum();
-        if let Some((latest, seen)) = per_day.range(day + 1..).next_back() {
-            note.push_str(&format!(
-                " ; depuis, {since} objets revus, le jour le plus récent ({latest}) en compte {seen}"
-            ));
-        }
-        file.realms.push(AuctionatorRealm {
-            house: house.clone(),
-            scan: Some(AuctionatorScan {
-                house,
-                day: i64::try_from(day).unwrap_or(0),
-                items,
-            }),
-            kind: "scan",
-            note,
-        });
+        file.realms.push(realm);
+    }
+    // Fichier coupé au milieu d'une base.
+    if let Some(open) = block {
+        file.realms.push(unread(
+            open.house,
+            "unreadable",
+            "base coupée (fichier en cours d'écriture ?)".to_string(),
+        ));
     }
     file
+}
+
+/// Le dernier scan complet d'un royaume, d'après les entrées de sa base (objet → `m`, `h`…).
+fn realm_from_entries(house: String, entries: &[(Cbor, Cbor)]) -> AuctionatorRealm {
+    // (objet, dernier jour vu, dernier prix)
+    let mut rows: Vec<(u32, u64, u64)> = Vec::new();
+    let mut per_day: std::collections::BTreeMap<u64, usize> = Default::default();
+    for (key, value) in entries {
+        let Some(id) = key_number(key).and_then(|n| u32::try_from(n).ok()) else {
+            continue;
+        };
+        let Cbor::Map(fields) = value else {
+            continue;
+        };
+        let Some(Cbor::Int(price)) = field(fields, b"m") else {
+            continue;
+        };
+        let Some(Cbor::Map(days)) = field(fields, b"h") else {
+            continue;
+        };
+        let Some(last) = days.iter().filter_map(|(day, _)| key_number(day)).max() else {
+            continue;
+        };
+        if id == 0 || *price == 0 {
+            continue;
+        }
+        rows.push((id, last, *price));
+        *per_day.entry(last).or_insert(0) += 1;
+    }
+    let total = rows.len();
+    let Some(day) = per_day
+        .iter()
+        .rev()
+        .find(|(_, count)| **count >= AUCTIONATOR_MIN_ITEMS && **count * 3 >= total)
+        .map(|(day, _)| *day)
+    else {
+        let note = match per_day.iter().max_by_key(|(_, count)| **count) {
+            Some((best, count)) => {
+                let mut note = format!(
+                    "pas de scan complet : {total} objets lisibles sur {} entrées, le jour le plus fourni ({best}) en compte {count} ; il en faut {AUCTIONATOR_MIN_ITEMS} et le tiers de la base",
+                    entries.len()
+                );
+                // Le jour le plus récent, s'il n'est pas le plus fourni : un scan du jour resté trop court
+                // se voit ici.
+                if let Some((latest, seen)) =
+                    per_day.iter().next_back().filter(|(day, _)| *day != best)
+                {
+                    note.push_str(&format!(
+                        " ; le jour le plus récent ({latest}) en compte {seen}"
+                    ));
+                }
+                note
+            }
+            None => format!(
+                "aucun objet lisible sur {} entrées de la base",
+                entries.len()
+            ),
+        };
+        return unread(house, "no_scan", note);
+    };
+    let mut items: Vec<(u32, u64, Option<u32>)> = rows
+        .iter()
+        .filter(|row| row.1 == day)
+        .map(|row| (row.0, row.2, None))
+        .collect();
+    items.sort();
+    let mut note = format!(
+        "{} objets vus le dernier jour de scan, sur {total} dans la base",
+        items.len()
+    );
+    // Ce qui a été revu depuis ce jour, sans faire un scan complet : des recherches à la main, ou un scan
+    // resté trop court (interrompu). Sans cela, une « base trop ancienne » ne disait pas si le joueur
+    // avait tenté un scan depuis.
+    let since: usize = per_day.range(day + 1..).map(|(_, count)| *count).sum();
+    if let Some((latest, seen)) = per_day.range(day + 1..).next_back() {
+        note.push_str(&format!(
+            " ; depuis, {since} objets revus, le jour le plus récent ({latest}) en compte {seen}"
+        ));
+    }
+    AuctionatorRealm {
+        house: house.clone(),
+        scan: Some(AuctionatorScan {
+            house,
+            day: i64::try_from(day).unwrap_or(0),
+            items,
+        }),
+        kind: "scan",
+        note,
+    }
 }
 
 /// Extrait de `Auctionator.lua` le dernier scan complet de chaque royaume. Une base illisible ou d'un autre
@@ -1121,7 +1260,118 @@ NaowhForeverDB = {
         assert!(extract_auctionator(&auctionator_file(&cbor_map(&few))).is_empty());
         let whole = auctionator_database("2507");
         assert!(extract_auctionator(&auctionator_file(&whole[..whole.len() - 4])).is_empty());
-        assert!(extract_auctionator(b"AUCTIONATOR_PRICE_DATABASE = {\n[\"PvP\"] = {\n},\n}\n").is_empty());
+        assert!(
+            extract_auctionator(b"AUCTIONATOR_PRICE_DATABASE = {\n[\"PvP\"] = {\n},\n}\n")
+                .is_empty()
+        );
+    }
+
+    /// Extrait d'un vrai `Auctionator.lua` écrit par Auctionator 360 sur le client Forever (20 décembre 2026,
+    /// scan complet lancé à 1797793107) : 800 entrées de la première chaîne de la base et 700 de la dernière,
+    /// gardées octet pour octet, en deux chaînes CBOR ; le reste du fichier tel que le client l'écrit (fins de ligne
+    /// CRLF, pas d'indentation, `[0] = null`, `["serialized"] = true`).
+    const AUCTIONATOR_360: &[u8] = include_bytes!("../testdata/auctionator_360.lua");
+
+    #[test]
+    fn reads_the_parts_written_by_auctionator_360() {
+        let read = read_auctionator(AUCTIONATOR_360);
+        assert!(read.found);
+        assert_eq!(read.version, Some(8));
+        assert_eq!(read.scan_time, Some(1797793107));
+        // Un seul royaume : « serialized » n'en est pas un.
+        assert_eq!(read.realms.len(), 1);
+        let realm = &read.realms[0];
+        assert_eq!((realm.house.as_str(), realm.kind), ("PvP Alliance", "scan"));
+        let scan = realm.scan.as_ref().unwrap();
+        // Jour 2545 : le 20 décembre 2026. Les objets à suffixe (« gr:objet:suffixe ») ne sont pas pris.
+        assert_eq!(scan.day, 2545);
+        assert_eq!(scan.items.len(), 279);
+        assert_eq!(scan.items[0], (25, 9899, None));
+        assert_eq!(scan.items[278], (287070, 40000, None));
+        assert_eq!(
+            realm.note,
+            "279 objets vus le dernier jour de scan, sur 279 dans la base"
+        );
+        // L'heure notée tombe dans ce jour : le scan est daté par Auctionator, il peut partir.
+        assert_eq!(
+            auctionator_scan_time(read.scan_time, scan.day, 1797793208),
+            Some(1797793107)
+        );
+        // Chaque chaîne suivie de son rang en commentaire, comme les clients d'origine écrivent une liste : pareil.
+        let mut commented = Vec::new();
+        for line in AUCTIONATOR_360.split_inclusive(|byte| *byte == b'\n') {
+            match line.strip_suffix(b"\",\r\n") {
+                Some(body) if line.starts_with(b"\"") => {
+                    commented.extend(body);
+                    commented.extend(b"\", -- [1]\r\n");
+                }
+                _ => commented.extend(line),
+            }
+        }
+        assert_ne!(commented, AUCTIONATOR_360);
+        assert_eq!(read_auctionator(&commented), read);
+        // Fins de ligne LF : pareil.
+        let lf: Vec<u8> = AUCTIONATOR_360
+            .iter()
+            .copied()
+            .filter(|byte| *byte != b'\r')
+            .collect();
+        assert_eq!(read_auctionator(&lf), read);
+        // Indenté d'une tabulation par niveau, comme d'autres clients l'écrivent : pareil.
+        let mut indented = Vec::new();
+        let mut depth = 0usize;
+        for line in lf.split(|byte| *byte == b'\n') {
+            if line.starts_with(b"}") {
+                depth = depth.saturating_sub(1);
+            }
+            indented.extend(std::iter::repeat_n(b'\t', depth));
+            indented.extend(line);
+            indented.push(b'\n');
+            if line.ends_with(b"{") {
+                depth += 1;
+            }
+        }
+        assert_eq!(read_auctionator(&indented), read);
+    }
+
+    #[test]
+    fn a_cut_or_unserialized_auctionator_360_base_is_not_read() {
+        let marker = b"[\"serialized\"] = true,";
+        let at = AUCTIONATOR_360
+            .windows(marker.len())
+            .position(|window| window == marker)
+            .unwrap();
+        // Fichier coupé dans la table du royaume.
+        let read = read_auctionator(&AUCTIONATOR_360[..at]);
+        assert_eq!(read.realms.len(), 1);
+        assert_eq!(read.realms[0].kind, "unreadable");
+        assert!(read.realms[0].note.contains("base coupée"));
+        // Une chaîne coupée au milieu.
+        let second = AUCTIONATOR_360
+            .windows(4)
+            .rposition(|window| window == b"\r\n\"\xb9")
+            .unwrap();
+        let mut cut = AUCTIONATOR_360[..second + 200].to_vec();
+        cut.extend(b"\r\n[\"serialized\"] = true,\r\n},\r\n}\r\n");
+        let read = read_auctionator(&cut);
+        assert_eq!(read.realms[0].kind, "unreadable");
+        assert!(read.realms[0].note.contains("chaîne de la base coupée"));
+        // Objets en tables Lua (base non sérialisée) : pas lue, et ses clés ne passent pas pour des royaumes.
+        let plain = b"AUCTIONATOR_PRICE_DATABASE = {\r\n[\"__dbversion\"] = 8,\r\n[\"PvP Alliance\"] = {\r\n[\"236\"] = {\r\n[\"m\"] = 5800,\r\n[\"h\"] = {\r\n[\"2545\"] = 5800,\r\n},\r\n},\r\n[\"suffixes\"] = true,\r\n},\r\n}\r\n";
+        let read = read_auctionator(plain);
+        assert_eq!(read.realms.len(), 1);
+        assert_eq!(
+            (read.realms[0].house.as_str(), read.realms[0].kind),
+            ("PvP Alliance", "unreadable")
+        );
+        assert!(read.realms[0].note.contains("non sérialisée"));
+        // Un objet sérialisé à lui seul sous sa clé (format d'avant les parties) : pas lu non plus, et pas pris
+        // pour une partie.
+        let keyed = b"AUCTIONATOR_PRICE_DATABASE = {\r\n[\"PvP Alliance\"] = {\r\n[\"236\"] = \"\xa1Am\x19\x16\xa8\",\r\n},\r\n}\r\n";
+        let read = read_auctionator(keyed);
+        assert_eq!(read.realms.len(), 1);
+        assert_eq!(read.realms[0].kind, "unreadable");
+        assert!(read.realms[0].note.contains("non sérialisée"));
     }
 
     #[test]
@@ -1388,7 +1638,10 @@ NaowhForeverDB = {
             cbor_text("2589"),
             cbor_map(&[
                 (cbor_text("m"), cbor_uint(100)),
-                (cbor_text("h"), cbor_map(&[(cbor_text("2507"), cbor_uint(100))])),
+                (
+                    cbor_text("h"),
+                    cbor_map(&[(cbor_text("2507"), cbor_uint(100))]),
+                ),
             ]),
         ));
         let mut file = auctionator_file(&cbor_map(&few));
@@ -1398,7 +1651,14 @@ NaowhForeverDB = {
             .position(|window| window == marker)
             .unwrap()
             + marker.len();
-        drop(file.splice(at..at, b"[\"PvE\"] = {\n".iter().copied()));
+        drop(
+            file.splice(
+                at..at,
+                b"[\"PvE\"] = {\n[\"2589\"] = {\n[\"m\"] = 100,\n},\n},\n"
+                    .iter()
+                    .copied(),
+            ),
+        );
         std::fs::write(dir.join("Auctionator.lua"), &file).unwrap();
         let (outcomes, reports) = upload_with_reports(tmp.path(), &mut config, &client);
         assert!(outcomes.is_empty());
@@ -1407,7 +1667,7 @@ NaowhForeverDB = {
             (reports[0].house.as_str(), reports[0].kind.as_str()),
             ("PvE", "unreadable")
         );
-        assert!(reports[0].detail.contains("table Lua"));
+        assert!(reports[0].detail.contains("non sérialisée"));
         assert_eq!(
             (reports[1].house.as_str(), reports[1].kind.as_str()),
             ("PvP", "no_scan")
