@@ -1892,6 +1892,7 @@ export interface components {
             /** Type */
             kind: components["schemas"]["KindE39Enum"];
             instance?: string | null;
+            readonly instance_name: string | null;
             /**
              * Début
              * Format: date-time

@@ -27,6 +27,7 @@ import {
   SIGNUP_STATUS_LABEL,
   formatLongDate,
   formatTime,
+  instancesFor,
 } from "@/lib/events";
 import { GAME_ROLES, ROLE_LABEL, findClass, formatDateTime, formatRemaining } from "@/lib/game";
 import { parisISO, parisInput as toLocalInput } from "@/lib/paris";
@@ -107,7 +108,7 @@ function EventDetail({ event }: { event: GuildEvent }) {
     onError: (e) => setError(errorMessage(e)),
   });
 
-  const instance = gamedata.data?.instances.find((i) => i.slug === event.instance);
+  const instance = instancesFor(gamedata.data?.instances, event.kind).find((i) => i.slug === event.instance);
 
   return (
     <>
@@ -176,16 +177,18 @@ function EventDetail({ event }: { event: GuildEvent }) {
               </Button>
             </>
           )}
-          <Button
-            variant="ghost"
-            onClick={() => {
-              const next = new Date(event.starts_at);
-              next.setDate(next.getDate() + 7);
-              setDuplicateAt((v) => (v === null ? toLocalInput(next) : null));
-            }}
-          >
-            Dupliquer
-          </Button>
+          {(!event.instance || instance) && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const next = new Date(event.starts_at);
+                next.setDate(next.getDate() + 7);
+                setDuplicateAt((v) => (v === null ? toLocalInput(next) : null));
+              }}
+            >
+              Dupliquer
+            </Button>
+          )}
         </div>
       </details>
       {duplicateAt !== null && (
@@ -224,12 +227,10 @@ function EventDetail({ event }: { event: GuildEvent }) {
           </div>
           <RoleSummary event={event} expanded />
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-4 text-xs">
-            {instance && (
+            {(instance || event.instance_name) && (
               <>
                 <dt className="text-muted">Instance</dt>
-                <dd>
-                  {instance.name} ({instance.size})
-                </dd>
+                <dd>{instance ? `${instance.name} (${instance.size})` : event.instance_name}</dd>
               </>
             )}
             <dt className="text-muted">Inscriptions</dt>

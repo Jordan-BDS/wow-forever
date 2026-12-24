@@ -15,7 +15,7 @@ from apps.accounts.models import User
 from apps.notifications import services as notify
 
 from . import services
-from .models import DEFAULT_DURATION, Event, EventStatus, Signup
+from .models import DEFAULT_DURATION, INSTANCE_KIND_FOR_EVENT, Event, EventStatus, Signup
 from .serializers import (
     DuplicateSerializer,
     EventSerializer,
@@ -154,6 +154,10 @@ class EventViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def duplicate(self, request: Request, pk=None) -> Response:
         source: Event = self.get_object()
+        if source.instance and (
+            not source.instance.is_available or source.instance.kind != INSTANCE_KIND_FOR_EVENT[source.kind]
+        ):
+            raise ValidationError({"detail": "Cette instance n’est plus disponible pour ce type de sortie."})
         serializer = DuplicateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         starts_at = serializer.validated_data["starts_at"]

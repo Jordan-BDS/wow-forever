@@ -78,6 +78,16 @@ class InstanceKind(models.TextChoices):
     BATTLEGROUND = "battleground", "Champ de bataille"
 
 
+# Seuls les raids ouverts sur Forever sont proposés dans l'agenda, même sur une base
+# qui conserve les anciens raids Classic pour l'historique des sorties.
+# https://worldofwarcraft.blizzard.com/fr-fr/news/24320506/
+FOREVER_RAIDS = {
+    "barrow-deeps": ("Profondeurs des Saisons", 10),
+    "hyjal-summit": ("Sommet d’Hyjal", 20),
+    "onyxia": ("Repaire d’Onyxia", 40),
+}
+
+
 class Instance(models.Model):
     """Donjon, raid ou champ de bataille, pour cibler un événement."""
 
@@ -99,6 +109,10 @@ class Instance(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def is_available(self) -> bool:
+        return self.kind != InstanceKind.RAID or self.slug in FOREVER_RAIDS
 
 
 class ProfessionKind(models.TextChoices):

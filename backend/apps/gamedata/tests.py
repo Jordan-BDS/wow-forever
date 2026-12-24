@@ -7,6 +7,7 @@ from apps.characters.models import Character, TalentBuild
 from apps.gamedata.importer import import_directory
 from apps.gamedata.models import (
     Enchantment,
+    Instance,
     Item,
     PlayerClass,
     Race,
@@ -76,18 +77,24 @@ def test_gamedata_endpoint(as_user, member):
 
 
 def test_instances_are_seeded_with_default_needs(as_user, member):
+    # Une base mise à jour conserve les anciens raids mais ne les propose plus.
+    legacy = Instance.objects.create(slug="molten-core", name="Cœur du Magma", kind="raid", size=40)
+    Instance.objects.create(slug="upper-blackrock-spire", name="UBRS", kind="raid", size=10)
     seed()
+    assert Instance.objects.filter(pk=legacy.pk).exists()
     response = as_user(member).get("/api/gamedata/")
     instances = response.data["instances"]
-    assert len(instances) == 30
-    mc = next(i for i in instances if i["slug"] == "molten-core")
-    assert (mc["kind"], mc["size"], mc["default_tanks"], mc["default_heals"], mc["default_dps"]) == (
-        "raid",
-        40,
-        4,
-        10,
-        26,
-    )
+    raids = [i for i in instances if i["kind"] == "raid"]
+    assert [(i["name"], i["size"]) for i in raids] == [
+        ("Profondeurs des Saisons", 10),
+        ("Sommet d’Hyjal", 20),
+        ("Repaire d’Onyxia", 40),
+    ]
+    assert all(i["min_level"] == i["recommended_level"] == 60 for i in raids)
+    ubrs = next(i for i in instances if i["slug"] == "upper-blackrock-spire")
+    assert (ubrs["kind"], ubrs["size"]) == ("dungeon", 10)
+    for i in [*raids, ubrs]:
+        assert i["default_tanks"] + i["default_heals"] + i["default_dps"] == i["size"]
     wsg = next(i for i in instances if i["slug"] == "warsong-gulch")
     assert wsg["default_tanks"] is None
 

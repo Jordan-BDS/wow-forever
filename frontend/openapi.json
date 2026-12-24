@@ -6225,6 +6225,11 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "instance_name": {
+                        "type": "string",
+                        "readOnly": true,
+                        "nullable": true
+                    },
                     "starts_at": {
                         "type": "string",
                         "format": "date-time",
@@ -6370,6 +6375,7 @@
                     "discord_url",
                     "effective_status",
                     "id",
+                    "instance_name",
                     "kind",
                     "my_signup",
                     "organizer",

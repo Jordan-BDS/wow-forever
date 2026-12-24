@@ -1,10 +1,21 @@
 """
-Données vanilla (Classic Era) pré-remplies, plus la race Skyborn de WoW Forever.
+Données de référence Classic Era adaptées à WoW Forever.
 `seed()` est idempotent : rejouable sans dupliquer, met à jour noms et couleurs,
 ne supprime jamais rien (les ajouts faits via l'admin survivent).
 """
 
-from .models import Instance, PlayerClass, Profession, ProfessionSpecialization, Race, Specialization
+from django.core.cache import cache
+
+from .models import (
+    FOREVER_RAIDS,
+    GAMEDATA_CACHE,
+    Instance,
+    PlayerClass,
+    Profession,
+    ProfessionSpecialization,
+    Race,
+    Specialization,
+)
 
 CLASSES = [
     # slug, nom, couleur
@@ -136,14 +147,8 @@ INSTANCES = [
     ("dire-maul", "Hache-Tripes", "dungeon", 5, 54, 60),
     ("scholomance", "Scholomance", "dungeon", 5, 55, 60),
     ("stratholme", "Stratholme", "dungeon", 5, 55, 60),
-    ("upper-blackrock-spire", "Pic Blackrock supérieur", "raid", 10, 55, 60),
-    ("zul-gurub", "Zul'Gurub", "raid", 20, 58, 60),
-    ("ruins-of-ahn-qiraj", "Ruines d'Ahn'Qiraj", "raid", 20, 58, 60),
-    ("onyxia", "Repaire d'Onyxia", "raid", 40, 58, 60),
-    ("molten-core", "Cœur du Magma", "raid", 40, 58, 60),
-    ("blackwing-lair", "Repaire de l'Aile noire", "raid", 40, 60, 60),
-    ("temple-of-ahn-qiraj", "Temple d'Ahn'Qiraj", "raid", 40, 60, 60),
-    ("naxxramas", "Naxxramas", "raid", 40, 60, 60),
+    ("upper-blackrock-spire", "Pic Rochenoire supérieur", "dungeon", 10, 55, 60),
+    *((slug, name, "raid", size, 60, 60) for slug, (name, size) in FOREVER_RAIDS.items()),
     ("warsong-gulch", "Goulet des Chanteguerres", "battleground", 10, 10, 60),
     ("arathi-basin", "Bassin Arathi", "battleground", 15, 20, 60),
     ("alterac-valley", "Vallée d'Alterac", "battleground", 40, 51, 60),
@@ -152,6 +157,7 @@ INSTANCES = [
 # Besoins par rôle proposés par défaut selon le type et la taille.
 DEFAULT_NEEDS = {
     ("dungeon", 5): (1, 1, 3),
+    ("dungeon", 10): (2, 2, 6),
     ("raid", 10): (2, 3, 5),
     ("raid", 20): (2, 5, 13),
     ("raid", 40): (4, 10, 26),
@@ -190,6 +196,7 @@ def seed() -> None:
                 "size": size,
                 "min_level": min_level,
                 "recommended_level": recommended,
+                "is_forever": slug in {"barrow-deeps", "hyjal-summit"},
                 "default_tanks": tanks,
                 "default_heals": heals,
                 "default_dps": dps,
@@ -205,3 +212,4 @@ def seed() -> None:
             ProfessionSpecialization.objects.update_or_create(
                 slug=f"{slug}-{spec_slug}", defaults={"profession": profession, "name": spec_name}
             )
+    cache.delete(GAMEDATA_CACHE)

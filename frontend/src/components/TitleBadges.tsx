@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { WeeklyTitle } from "@/api/sync";
 import { ClassName } from "@/components/game";
-import { weekSpan } from "@/lib/game";
+import { fullCharacterName, weekSpan } from "@/lib/game";
 import { WEEKLY_TITLES } from "@/lib/weeklyTitles";
 import { Icon } from "./Icon";
 import { Portrait } from "./Portrait";
@@ -40,15 +40,11 @@ export function TitleCards({
                 <>
                   <Link
                     to={character ? `/personnages/${character.id}` : `/membres/${title.user.id}`}
-                    aria-label={character?.surname ? `${character.name} ${character.surname}` : undefined}
                     className="block font-display text-lg text-text hover:underline [overflow-wrap:anywhere]"
                   >
                     <ClassName playerClass={character ?? undefined}>
-                      {character?.name ?? title.user.display_name}
+                      {character ? fullCharacterName(character) : title.user.display_name}
                     </ClassName>
-                    {showMembers && character?.surname && (
-                      <span className="font-sans text-xs text-muted"> {character.surname}</span>
-                    )}
                   </Link>
                   <p className="text-xs text-muted">
                     {title.value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} {unit}

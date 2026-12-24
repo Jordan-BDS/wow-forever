@@ -36,16 +36,16 @@ def make_character(
 
 def event_payload(**overrides):
     base = {
-        "title": "Cœur du Magma",
+        "title": "Repaire d’Onyxia",
         "kind": "raid",
-        "instance": "molten-core",
+        "instance": "onyxia",
         "starts_at": TOMORROW.isoformat(),
         "ends_at": (TOMORROW + timedelta(hours=3)).isoformat(),
         "max_size": 40,
         "need_tanks": 4,
         "need_heals": 10,
         "need_dps": 26,
-        "min_level": 58,
+        "min_level": 60,
         "signup_deadline": (TOMORROW - timedelta(hours=2)).isoformat(),
     }
     return {**base, **overrides}
@@ -65,11 +65,30 @@ class TestEvents:
         assert response.data["candidates"] == {"tank": 0, "heal": 0, "dps": 0}
 
     def test_instance_must_match_kind(self, as_user, member):
-        response = create_event(as_user(member), kind="dungeon", instance="molten-core")
+        response = create_event(as_user(member), kind="dungeon", instance="onyxia")
         assert response.status_code == 400
         assert "instance" in response.data
         response = create_event(as_user(member), kind="social", instance=None)
         assert response.status_code == 201
+
+    @pytest.mark.parametrize("slug", ["molten-core", "upper-blackrock-spire"])
+    def test_old_raids_remain_editable_but_cannot_be_created_or_copied(self, as_user, member, slug):
+        client = as_user(member)
+        instance, _ = Instance.objects.get_or_create(
+            slug=slug, defaults={"kind": "raid", "name": "Cœur du Magma", "size": 40}
+        )
+        event_id = create_event(client).data["id"]
+        url = f"/api/events/{event_id}/"
+        assert create_event(client, instance=slug).status_code == 400
+        assert client.patch(url, {"instance": slug}, format="json").status_code == 400
+        # Simule le lien enregistré avant la mise à jour du catalogue.
+        Event.objects.filter(pk=event_id).update(instance=instance)
+        result = client.patch(url, {"instance": slug, "title": "Ancienne sortie"}, format="json")
+        assert result.status_code == 200
+        assert result.data["instance_name"] == instance.name
+        copy = client.post(f"{url}duplicate/", {"starts_at": TOMORROW.isoformat()}, format="json")
+        assert copy.status_code == 400
+        assert client.patch(url, {"instance": "hyjal-summit"}, format="json").status_code == 200
 
     def test_date_consistency(self, as_user, member):
         assert create_event(as_user(member), ends_at=NOW.isoformat()).status_code == 400

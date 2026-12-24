@@ -93,6 +93,7 @@ class EventSerializer(serializers.ModelSerializer):
     instance = serializers.SlugRelatedField(
         slug_field="slug", queryset=Instance.objects.all(), allow_null=True, required=False
     )
+    instance_name = serializers.CharField(source="instance.name", read_only=True, allow_null=True)
     effective_status = serializers.ChoiceField(choices=EventStatus.choices, read_only=True)
     signups_open = serializers.BooleanField(read_only=True)
     signups = SignupSerializer(many=True, read_only=True)
@@ -110,6 +111,7 @@ class EventSerializer(serializers.ModelSerializer):
             "title",
             "kind",
             "instance",
+            "instance_name",
             "starts_at",
             "ends_at",
             "description",
@@ -141,9 +143,13 @@ class EventSerializer(serializers.ModelSerializer):
         kind, instance = get("kind"), get("instance")
         starts_at, ends_at, deadline = get("starts_at"), get("ends_at"), get("signup_deadline")
         errors = {}
-        if instance and kind:
+        # Une ancienne sortie peut garder son instance, même retirée ou reclassée (UBRS).
+        unchanged = current and current.instance == instance and current.kind == kind
+        if instance and kind and not unchanged:
             expected = INSTANCE_KIND_FOR_EVENT[EventKind(kind)]
-            if expected is None or instance.kind != expected:
+            if not instance.is_available:
+                errors["instance"] = "Ce raid n’est pas disponible sur WoW Forever."
+            elif expected is None or instance.kind != expected:
                 errors["instance"] = (
                     f"« {instance.name} » ne correspond pas à un événement de type {EventKind(kind).label}."
                 )

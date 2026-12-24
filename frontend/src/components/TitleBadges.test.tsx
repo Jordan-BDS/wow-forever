@@ -30,6 +30,10 @@ it("shows all nine member titles in the same order regardless of the response or
     "/classements?periode=awards&categorie=boss_kills",
   );
   expect(screen.getByText("9 points de prime")).toBeVisible();
+  expect(screen.getAllByText(/^Mage \d Azur$/)).toHaveLength(9);
+  expect(screen.getByText("Mage 8 Azur")).toHaveStyle({ color: "#3fc7eb" });
+  expect(screen.getByRole("link", { name: "Mage 8 Azur" })).toHaveTextContent("Mage 8 Azur");
+  expect(screen.queryByText("Membre 8")).toBeNull();
   const labels = cards.map((card) => within(card).getByText(/^Titre /).textContent);
   rerender(
     <MemoryRouter>
@@ -44,6 +48,7 @@ it("shows all nine member titles in the same order regardless of the response or
 it("keeps the slot of a missing award and links an award without a character to its member", () => {
   const titles = keys.filter((key) => key !== "fishing").map(winner);
   titles[0].character = null;
+  titles[1].character!.surname = "";
   render(
     <MemoryRouter>
       <TitleCards titles={[...titles, winner("wanted", 42)]} />
@@ -53,4 +58,5 @@ it("keeps the slot of a missing award and links an award without a character to 
   expect(screen.getByText("Nat Pagle").closest("li")).toHaveTextContent("Non attribué");
   expect(screen.queryByText("Titre wanted")).toBeNull();
   expect(screen.getByRole("link", { name: "Membre 0" })).toHaveAttribute("href", "/membres/0");
+  expect(screen.getByRole("link", { name: "Mage 1" })).toHaveTextContent(/^Mage 1$/);
 });

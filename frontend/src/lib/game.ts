@@ -21,6 +21,10 @@ export const POLL_STATUS_LABEL: Record<PollStatus, string> = {
   cancelled: "Annulé",
 };
 
+export function fullCharacterName({ name, surname }: { name: string; surname?: string | null }): string {
+  return surname ? `${name} ${surname}` : name;
+}
+
 export function findClass(gamedata: GameData | undefined, slug: string): PlayerClass | undefined {
   return gamedata?.classes.find((c) => c.slug === slug);
 }

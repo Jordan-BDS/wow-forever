@@ -23,7 +23,7 @@ class GameDataView(APIView):
             "classes": PlayerClass.objects.prefetch_related("specializations"),
             "races": Race.objects.prefetch_related("classes"),
             "professions": Profession.objects.prefetch_related("specializations"),
-            "instances": Instance.objects.all(),
+            "instances": [instance for instance in Instance.objects.all() if instance.is_available],
         }
         payload = GameDataSerializer(data).data
         last = ImportRun.objects.first()

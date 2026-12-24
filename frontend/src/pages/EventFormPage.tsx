@@ -84,10 +84,25 @@ function EditEvent({ id }: { id: number }) {
   if (event.data.organizer.id !== me.id && !isOfficerOrAbove(me.site_role)) {
     return <Navigate to={`/agenda/${id}`} replace />;
   }
-  return <EventForm key={event.data.updated_at} eventId={id} initial={fromEvent(event.data)} />;
+  return (
+    <EventForm
+      key={event.data.updated_at}
+      eventId={id}
+      initial={fromEvent(event.data)}
+      initialInstanceName={event.data.instance_name}
+    />
+  );
 }
 
-function EventForm({ eventId, initial }: { eventId?: number; initial: FormState }) {
+function EventForm({
+  eventId,
+  initial,
+  initialInstanceName,
+}: {
+  eventId?: number;
+  initial: FormState;
+  initialInstanceName?: string | null;
+}) {
   const navigate = useNavigate();
   const invalidate = useInvalidate();
   const gamedata = useGameData();
@@ -133,20 +148,26 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
 
   if (gamedata.isPending) return <Spinner />;
   const instances = instancesFor(gamedata.data?.instances, form.kind);
+  const selected = instances.find((i) => i.slug === form.instance);
+  const archived = form.instance && !selected && form.instance === initial.instance;
+  const currentName = selected?.name ?? (archived ? initialInstanceName : null);
   const update = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
 
   const onKindChange = (kind: EventKind) => {
     const stillValid = instancesFor(gamedata.data?.instances, kind).some((i) => i.slug === form.instance);
-    update({ kind, instance: stillValid ? form.instance : "" });
+    update({
+      kind,
+      instance: stillValid ? form.instance : "",
+      title: !stillValid && form.title === currentName ? "" : form.title,
+    });
   };
 
   /** Pré-remplit titre, taille, besoins et niveau depuis l'instance choisie. */
   const onInstanceChange = (slug: string) => {
-    const previous = instances.find((i) => i.slug === form.instance);
     const instance = instances.find((i) => i.slug === slug);
     const patch: Partial<FormState> = { instance: slug };
     if (instance) {
-      if (!form.title.trim() || form.title === previous?.name) patch.title = instance.name;
+      if (!form.title.trim() || form.title === currentName) patch.title = instance.name;
       patch.max_size = String(instance.size);
       patch.need_tanks = str(instance.default_tanks);
       patch.need_heals = str(instance.default_heals);
@@ -171,7 +192,7 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
       >
         <Card className="space-y-4">
           <h2 className="font-display text-lg">Quoi</h2>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
             <Field label="Type">
               <Select
                 className="w-full"
@@ -193,6 +214,11 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
                 onChange={(e) => onInstanceChange(e.target.value)}
               >
                 <option value="">{instances.length ? "—" : "Sans instance"}</option>
+                {archived && (
+                  <option value={form.instance} disabled>
+                    {currentName ?? initial.title} (hors catalogue)
+                  </option>
+                )}
                 {instances.map((i) => (
                   <option key={i.slug} value={i.slug}>
                     {i.name} ({i.size})

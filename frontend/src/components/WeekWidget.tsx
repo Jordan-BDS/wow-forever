@@ -1,9 +1,9 @@
 import { Link } from "react-router";
 import { useGameData } from "@/api/hooks";
 import { formatValue, useRankings } from "@/api/sync";
-import { CharacterName } from "@/components/game";
+import { ClassName } from "@/components/game";
 import { Card, Skeleton } from "@/components/ui";
-import { findClass } from "@/lib/game";
+import { findClass, fullCharacterName } from "@/lib/game";
 import { WEEKLY_TITLES } from "@/lib/weeklyTitles";
 
 /** Classements provisoires de la semaine. */
@@ -54,22 +54,20 @@ export function WeekWidget() {
             <div className="text-xs text-muted">{category.label}</div>
             <ol className="mt-2 space-y-1">
               {category.entries.slice(0, 3).map((e) => (
-                <li key={e.user.id} className="flex justify-between gap-6">
-                  <span className="truncate">
+                <li key={e.user.id} className="flex justify-between gap-3">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
                     <span className="mr-1 inline-block w-5 text-right text-muted">{e.rank}.</span>
                     {e.character ? (
                       <Link to={`/personnages/${e.character.id}`}>
-                        <CharacterName
-                          name={e.character.name}
-                          surname={e.character.surname}
-                          playerClass={findClass(gamedata.data, e.character.player_class)}
-                        />
+                        <ClassName playerClass={findClass(gamedata.data, e.character.player_class)}>
+                          {fullCharacterName(e.character)}
+                        </ClassName>
                       </Link>
                     ) : (
                       <Link to={`/membres/${e.user.id}`}>{e.user.display_name}</Link>
                     )}
                   </span>
-                  <span className="font-mono text-muted">{formatValue(category, e.value)}</span>
+                  <span className="shrink-0 font-mono text-muted">{formatValue(category, e.value)}</span>
                 </li>
               ))}
             </ol>

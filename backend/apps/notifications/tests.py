@@ -174,7 +174,7 @@ class TestDiscordSync:
         event.title = "t" * 150
         assert len(services.discord_event_name(event)) == 100
         assert services.discord_event_location(event) is None
-        event.instance = Instance.objects.get(slug="molten-core")
+        event.instance = Instance.objects.get(slug="onyxia")
         assert services.discord_event_location(event) == event.instance.name
 
     def test_signup_message_lists_signups_by_role_and_state(self, event, other_member):

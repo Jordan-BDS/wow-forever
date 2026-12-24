@@ -17,7 +17,7 @@ import { useCurrentUser } from "@/auth/useCurrentUser";
 import { CharacterName, ClassName } from "@/components/game";
 import { TitleCards } from "@/components/TitleBadges";
 import { Card, PageTitle, Pill, PageSkeleton, Field, Select } from "@/components/ui";
-import { findClass, formatDateTime, weekSpan } from "@/lib/game";
+import { findClass, formatDateTime, fullCharacterName, weekSpan } from "@/lib/game";
 
 const PERIODS: { key: RankingPeriod; label: string }[] = [
   { key: "week", label: "Semaine en cours" },
@@ -377,10 +377,9 @@ function RankingCard({ category, by, meId }: { category: RankingCategory; by: Ra
                       <div className="min-w-0">
                         {e.character && (
                           <Link className="block" to={"/personnages/" + e.character.id}>
-                            <CharacterName
-                              name={e.character.name}
-                              playerClass={findClass(gamedata.data, e.character.player_class)}
-                            />
+                            <ClassName playerClass={findClass(gamedata.data, e.character.player_class)}>
+                              {fullCharacterName(e.character)}
+                            </ClassName>
                           </Link>
                         )}
                         <Link

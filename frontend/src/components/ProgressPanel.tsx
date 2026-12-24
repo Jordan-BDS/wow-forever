@@ -1,9 +1,11 @@
 import clsx from "clsx";
 import { Link } from "react-router";
 import type { Character } from "@/api/client";
+import { useGameData } from "@/api/hooks";
 import { useCharacterProgress, type CharacterProgress } from "@/api/sync";
 import { Card, Spinner } from "@/components/ui";
 import { WowheadLink } from "@/components/wowhead";
+import { instancesFor } from "@/lib/events";
 import { formatAgo, formatDateTime, formatRemaining } from "@/lib/game";
 
 const SLOT_LABELS: Record<string, string> = {
@@ -28,13 +30,6 @@ const SLOT_LABELS: Record<string, string> = {
   ranged: "À distance",
 };
 const SLOT_ORDER = Object.keys(SLOT_LABELS);
-
-const ATTUNEMENT_LABELS: Record<string, string> = {
-  "molten-core": "Cœur du Magma",
-  onyxia: "Repaire d'Onyxia",
-  "blackwing-lair": "Repaire de l'Aile noire",
-  naxxramas: "Naxxramas",
-};
 
 const REACTION_LABELS: Record<number, string> = {
   1: "Haï",
@@ -92,7 +87,8 @@ function ProgressContent({ character, p }: { character: Character; p: CharacterP
   const gathering = p.gathering!;
   const gatheringWeek = p.gathering_week!;
   const gear = [...(p.gear ?? [])].sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot));
-  const attunements = Object.entries(p.attunements ?? {});
+  const gamedata = useGameData();
+  const raids = instancesFor(gamedata.data?.instances, "raid");
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -108,18 +104,34 @@ function ProgressContent({ character, p }: { character: Character; p: CharacterP
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="space-y-2">
           <h3 className="font-display text-lg">Accès aux raids</h3>
-          {attunements.length === 0 ? (
-            <p className="text-sm text-muted">Pas encore lu.</p>
+          {gamedata.isPending ? (
+            <Spinner />
+          ) : !raids.length ? (
+            <p className="text-sm text-muted">Catalogue indisponible.</p>
           ) : (
-            <ul className="space-y-1 text-sm">
-              {attunements.map(([key, done]) => (
-                <li key={key} className="flex justify-between gap-2">
-                  <span>{ATTUNEMENT_LABELS[key] ?? key}</span>
-                  <span className={done ? "text-success" : "text-danger"}>
-                    {done ? "Acquis" : "Manquant"}
-                  </span>
-                </li>
-              ))}
+            <ul className="space-y-2 text-sm">
+              {raids.map(({ slug, name }) => {
+                const done = p.attunements?.[slug];
+                return (
+                  <li key={slug}>
+                    <div className="flex flex-wrap justify-between gap-x-2">
+                      <span>{name}</span>
+                      {slug === "barrow-deeps" || slug === "hyjal-summit" ? (
+                        <span className="text-muted">Sans quête d’accès</span>
+                      ) : done == null ? (
+                        <span className="text-muted">Quête non vérifiée</span>
+                      ) : (
+                        <span className={done ? "text-success" : "text-danger"}>
+                          {done ? "Quête terminée" : "Quête à faire"}
+                        </span>
+                      )}
+                    </div>
+                    {slug === "onyxia" && (
+                      <p className="text-xs text-muted">Amulette Drakefeu requise dans les sacs.</p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           {(p.bosses ?? []).length > 0 && (
