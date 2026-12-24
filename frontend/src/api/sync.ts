@@ -1,6 +1,7 @@
 // Fiche vivante et classements : les réponses sont des objets libres côté OpenAPI, typés ici à la main.
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
+import type { components } from "./schema";
 
 export type Tile = { total: number; week: number };
 
@@ -88,14 +89,7 @@ export type RankingCategory = {
   all_entries: { rank: number; user_id: number; value: number }[];
 };
 
-export type WeeklyTitle = {
-  key: string;
-  label: string;
-  week_start: string;
-  value: number;
-  user: { id: number; display_name: string };
-  character: CharacterRef | null;
-};
+export type WeeklyTitle = components["schemas"]["HighlightTitle"];
 
 export type ProgressionBoss = {
   id: number;

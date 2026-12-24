@@ -8,7 +8,7 @@ import dungeon from "@/assets/dungeon.svg";
 import dragon from "@/assets/dragon.svg";
 import clsx from "clsx";
 import { Link } from "react-router";
-import type { GuildEvent } from "@/api/client";
+import type { GuildEvent, UpcomingEvent } from "@/api/client";
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import {
   EVENT_KIND_COLOR,
@@ -20,6 +20,8 @@ import {
   roleNeeds,
   formatTime,
 } from "@/lib/events";
+
+type EventCard = GuildEvent | UpcomingEvent;
 
 export function KindBadge({ kind }: { kind: GuildEvent["kind"] }) {
   return (
@@ -43,12 +45,12 @@ export function StatusBadge({ status }: { status: GuildEvent["effective_status"]
   );
 }
 
-function eventArt(event: GuildEvent) {
+function eventArt(event: EventCard) {
   if (event.instance === "onyxia" || event.instance === "blackwing-lair") return dragon;
   return { raid, dungeon, pvp, social }[event.kind];
 }
 
-export function EventVista({ event }: { event: GuildEvent }) {
+export function EventVista({ event }: { event: EventCard }) {
   return (
     <img
       className={clsx(
@@ -62,11 +64,11 @@ export function EventVista({ event }: { event: GuildEvent }) {
     />
   );
 }
-export function EventThumb({ event }: { event: GuildEvent }) {
+export function EventThumb({ event }: { event: EventCard }) {
   return <img className="event-thumb" src={eventArt(event)} alt="" />;
 }
 
-export function SignupBadge({ event }: { event: GuildEvent }) {
+export function SignupBadge({ event }: { event: EventCard }) {
   const signup = event.my_signup;
   if (event.effective_status !== "planned") return <StatusBadge status={event.effective_status} />;
   if (!signup)
@@ -91,7 +93,7 @@ export function SignupBadge({ event }: { event: GuildEvent }) {
   );
 }
 
-export function RoleSummary({ event, expanded = false }: { event: GuildEvent; expanded?: boolean }) {
+export function RoleSummary({ event, expanded = false }: { event: EventCard; expanded?: boolean }) {
   const needs = roleNeeds(event);
   return (
     <div className={expanded ? "grid gap-3" : "role-strip"}>
@@ -118,7 +120,7 @@ export function RoleSummary({ event, expanded = false }: { event: GuildEvent; ex
   );
 }
 
-export function EventRow({ event, compact = false }: { event: GuildEvent; compact?: boolean }) {
+export function EventRow({ event, compact = false }: { event: EventCard; compact?: boolean }) {
   const me = useCurrentUser();
   return (
     <Link to={`/agenda/${event.id}`} className="event-row clickable">

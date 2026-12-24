@@ -34,7 +34,7 @@ export function ClassName({
   className,
   title,
 }: {
-  playerClass: PlayerClass | undefined;
+  playerClass: Pick<PlayerClass, "color"> | undefined;
   children: React.ReactNode;
   className?: string;
   title?: string;

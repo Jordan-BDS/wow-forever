@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -13,13 +14,14 @@ from apps.accounts.models import User
 from apps.notifications import services as notify
 
 from . import services
-from .models import Event, EventStatus, Signup
+from .models import DEFAULT_DURATION, Event, EventStatus, Signup
 from .serializers import (
     DuplicateSerializer,
     EventSerializer,
     SignupManageSerializer,
     SignupSerializer,
     SignupWriteSerializer,
+    UpcomingEventSerializer,
 )
 
 __all__ = ["EventViewSet", "SignupViewSet", "SignupWriteSerializer"]
@@ -44,6 +46,27 @@ class EventViewSet(viewsets.ModelViewSet):
     serializer_class = EventSerializer
     permission_classes = [permissions.IsAuthenticated, IsOrganizerOrOfficer]
     queryset = EVENT_QUERYSET
+
+    @extend_schema(responses=UpcomingEventSerializer(many=True))
+    @action(detail=False, methods=["get"])
+    def upcoming(self, request: Request) -> Response:
+        now = timezone.now()
+        # Appliquer la même fin effective que Event.effective_status avant la limite.
+        events = (
+            Event.objects.filter(status=EventStatus.PLANNED, starts_at__gte=now - timedelta(days=1))
+            .filter(Q(ends_at__gt=now) | Q(ends_at=None, starts_at__gt=now - DEFAULT_DURATION))
+            .select_related("organizer", "instance")
+            .prefetch_related(
+                Prefetch(
+                    "signups",
+                    queryset=Signup.objects.only(
+                        "event_id", "user_id", "role", "placement", "status"
+                    ).order_by(),
+                )
+            )
+            .order_by("starts_at", "pk")[:4]
+        )
+        return Response(UpcomingEventSerializer(events, many=True, context={"request": request}).data)
 
     @extend_schema(
         parameters=[

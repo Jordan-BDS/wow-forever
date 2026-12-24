@@ -42,6 +42,16 @@ class ProposalCreateSerializer(serializers.ModelSerializer):
         extra_kwargs = {"text": {"min_length": 1}}
 
 
+class ActivePollSerializer(serializers.ModelSerializer):
+    status = serializers.ChoiceField(choices=["proposals", "votes"], read_only=True)
+    my_vote_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Poll
+        fields = ["id", "title", "status", "proposals_end", "votes_end", "my_vote_count"]
+        read_only_fields = fields
+
+
 class PollSerializer(serializers.ModelSerializer):
     status = serializers.ChoiceField(
         choices=["proposals", "votes", "closed", "validated", "cancelled"], read_only=True

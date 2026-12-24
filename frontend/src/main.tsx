@@ -5,10 +5,9 @@ import { RouterProvider } from "react-router";
 import "@fontsource/marcellus/400.css";
 import "./index.css";
 import { guildQuery } from "./api/guild";
-import { gameDataQuery } from "./api/hooks";
 import { prefetchPage } from "./api/prefetch";
 import { meQuery } from "./auth/useMe";
-import { preloadPages, router } from "./router";
+import { router } from "./router";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -17,12 +16,12 @@ const queryClient = new QueryClient({
 });
 
 // Les requêtes de presque toutes les pages partent avec celle du joueur connecté, sans attendre sa réponse :
-// un aller-retour de moins à l'ouverture. Un visiteur non connecté reçoit deux refus, sans effet.
+// un aller-retour de moins à l'ouverture. La page de connexion ne vérifie que la session.
 void queryClient.prefetchQuery(meQuery);
-void queryClient.prefetchQuery(guildQuery);
-void queryClient.prefetchQuery(gameDataQuery);
-// De même pour les données de la page ouverte (accueil, agenda, classements…), quand elles sont connues d'avance.
-prefetchPage(queryClient, window.location.pathname);
+if (window.location.pathname !== "/login") {
+  void queryClient.prefetchQuery(guildQuery);
+  prefetchPage(queryClient, window.location.pathname);
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -31,5 +30,3 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
-
-window.addEventListener("load", preloadPages, { once: true });

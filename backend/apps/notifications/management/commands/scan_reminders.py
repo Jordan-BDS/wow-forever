@@ -24,6 +24,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--loop", action="store_true", help="Boucler toutes les --interval s")
         parser.add_argument("--interval", type=int, default=300, help="Secondes entre deux balayages (300)")
+        parser.add_argument(
+            "--dashboard", action="store_true", help="Préparer aussi le classement et les primes"
+        )
 
     def handle(self, *args, **options):
         interval = max(10, options["interval"])
@@ -36,6 +39,15 @@ class Command(BaseCommand):
                 if not options["loop"]:
                     raise
                 logger.exception("Échec du balayage des rappels")
+            if options["dashboard"]:
+                try:
+                    from apps.gamesync.dashboard import refresh_dashboard
+
+                    refresh_dashboard()
+                except Exception:
+                    if not options["loop"]:
+                        raise
+                    logger.exception("Échec de la préparation du classement et des primes")
             if not options["loop"]:
                 return
             close_old_connections()

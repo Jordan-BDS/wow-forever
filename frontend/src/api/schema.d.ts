@@ -586,6 +586,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/upcoming/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Événements de l'agenda. Tout membre peut en créer ; l'organisateur ou un officier les gère. */
+        get: operations["events_upcoming_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gamedata/": {
         parameters: {
             query?: never;
@@ -839,6 +856,23 @@ export interface paths {
         put?: never;
         /** @description Sondages à propositions : lecture pour tous, réglages par les officiers, validation par le GM. */
         post: operations["polls_validate_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/polls/active/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Sondages à propositions : lecture pour tous, réglages par les officiers, validation par le GM. */
+        get: operations["polls_active_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1229,6 +1263,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sync/highlights/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Les titres déjà attribués et la dernière prime ouverte, sans lire les exports. */
+        get: operations["sync_highlights_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sync/import/": {
         parameters: {
             query?: never;
@@ -1428,6 +1479,29 @@ export interface components {
          * @enum {string}
          */
         ActionEnum: "merge" | "create" | "ignore";
+        ActivePoll: {
+            readonly id: number;
+            /** Titre */
+            readonly title: string;
+            readonly status: components["schemas"]["ActivePollStatusEnum"];
+            /**
+             * Fin des propositions
+             * Format: date-time
+             */
+            readonly proposals_end: string;
+            /**
+             * Fin des votes
+             * Format: date-time
+             */
+            readonly votes_end: string;
+            readonly my_vote_count: number;
+        };
+        /**
+         * @description * `proposals` - proposals
+         *     * `votes` - votes
+         * @enum {string}
+         */
+        ActivePollStatusEnum: "proposals" | "votes";
         AvailabilitySlot: {
             /** Jour */
             weekday: components["schemas"]["WeekdayEnum"];
@@ -1792,7 +1866,7 @@ export interface components {
             /** Titre */
             title: string;
             /** Type */
-            kind: components["schemas"]["EventKindEnum"];
+            kind: components["schemas"]["KindE39Enum"];
             instance?: string | null;
             /**
              * Début
@@ -1851,19 +1925,11 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
-        /**
-         * @description * `raid` - Raid
-         *     * `dungeon` - Donjon
-         *     * `pvp` - PvP
-         *     * `social` - Social / autre
-         * @enum {string}
-         */
-        EventKindEnum: "raid" | "dungeon" | "pvp" | "social";
         EventRequest: {
             /** Titre */
             title: string;
             /** Type */
-            kind: components["schemas"]["EventKindEnum"];
+            kind: components["schemas"]["KindE39Enum"];
             instance?: string | null;
             /**
              * Début
@@ -1999,6 +2065,42 @@ export interface components {
             /** ID Discord du premier GM */
             discord_first_gm_id?: string;
             readonly discord_login_ready: boolean;
+        };
+        HighlightBounty: {
+            id: number;
+            target: string;
+            guild: boolean;
+            poster: components["schemas"]["HighlightUser"];
+            amount: number;
+            item_name: string | null;
+            item_count: number;
+            kill_count: number;
+            max_kills: number;
+        };
+        HighlightCharacter: {
+            id: number;
+            name: string;
+            surname: string;
+            player_class: string;
+            color: string;
+        };
+        HighlightTitle: {
+            key: string;
+            label: string;
+            /** Format: date */
+            week_start: string;
+            /** Format: double */
+            value: number;
+            user: components["schemas"]["HighlightUser"];
+            character: components["schemas"]["HighlightCharacter"] | null;
+        };
+        HighlightUser: {
+            id: number;
+            display_name: string;
+        };
+        Highlights: {
+            titles: components["schemas"]["HighlightTitle"][];
+            bounty: components["schemas"]["HighlightBounty"] | null;
         };
         ImportBatch: {
             readonly id: number;
@@ -2183,6 +2285,14 @@ export interface components {
             bonuses?: unknown;
             readonly item_ids: number[];
         };
+        /**
+         * @description * `raid` - Raid
+         *     * `dungeon` - Donjon
+         *     * `pvp` - PvP
+         *     * `social` - Social / autre
+         * @enum {string}
+         */
+        KindE39Enum: "raid" | "dungeon" | "pvp" | "social";
         KnownRecipes: {
             recipes: number[];
         };
@@ -2291,7 +2401,7 @@ export interface components {
             /** Titre */
             title?: string;
             /** Type */
-            kind?: components["schemas"]["EventKindEnum"];
+            kind?: components["schemas"]["KindE39Enum"];
             instance?: string | null;
             /**
              * Début
@@ -2755,6 +2865,11 @@ export interface components {
             comment?: string;
             placement?: components["schemas"]["PlacementEnum"];
         };
+        SignupPreview: {
+            /** Statut */
+            readonly status: components["schemas"]["Status643Enum"];
+            readonly placement: components["schemas"]["PlacementEnum"];
+        };
         /** @description Inscription (création ou mise à jour) : personnage, rôle, statut, commentaire. */
         SignupWriteRequest: {
             character: number;
@@ -2908,6 +3023,35 @@ export interface components {
             /** Format: int64 */
             order?: number;
             readonly talents: components["schemas"]["Talent"][];
+        };
+        /** @description Juste la carte d'accueil, sans publier la liste des inscrits. */
+        UpcomingEvent: {
+            readonly id: number;
+            /** Titre */
+            readonly title: string;
+            /** Type */
+            readonly kind: components["schemas"]["KindE39Enum"];
+            instance?: string | null;
+            /**
+             * Début
+             * Format: date-time
+             */
+            readonly starts_at: string;
+            readonly effective_status: components["schemas"]["EffectiveStatusEnum"];
+            readonly signups_open: boolean;
+            /** Taille max */
+            readonly max_size: number | null;
+            /** Niveau minimum */
+            readonly min_level: number | null;
+            /** Tanks souhaités */
+            readonly need_tanks: number | null;
+            /** Heals souhaités */
+            readonly need_heals: number | null;
+            /** DPS souhaités */
+            readonly need_dps: number | null;
+            readonly confirmed: components["schemas"]["RoleCount"];
+            readonly my_signup: components["schemas"]["SignupPreview"] | null;
+            readonly organizer: components["schemas"]["Owner"];
         };
         ValidateRequest: {
             proposal: number;
@@ -4274,6 +4418,25 @@ export interface operations {
             };
         };
     };
+    events_upcoming_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingEvent"][];
+                };
+            };
+        };
+    };
     gamedata_retrieve: {
         parameters: {
             query?: never;
@@ -4733,6 +4896,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Poll"];
+                };
+            };
+        };
+    };
+    polls_active_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivePoll"][];
                 };
             };
         };
@@ -5462,6 +5644,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanionDevice"];
+                };
+            };
+        };
+    };
+    sync_highlights_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Highlights"];
                 };
             };
         };

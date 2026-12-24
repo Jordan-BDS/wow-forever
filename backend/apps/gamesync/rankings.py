@@ -21,7 +21,7 @@ from apps.gamedata.models import Instance
 
 from .encounters import ENCOUNTERS, GUILD_KILL_MIN_MEMBERS, INSTANCE_ORDER, INSTANCE_SIZE
 from .models import CharacterSnapshot, WeeklyTitle
-from .progress import delta, latest_snapshots, number
+from .progress import CounterWindow, counter_window, latest_snapshots, number
 from .services import PARIS
 from .wanted import guild_wanted
 
@@ -151,28 +151,33 @@ class Entry:
 
 
 def _snapshot_values(
-    snapshots: dict[int, CharacterSnapshot], key: str, start: date | None, end: date
+    snapshots: dict[int, CharacterSnapshot],
+    key: str,
+    start: date | None,
+    end: date,
+    windows: dict[int, CounterWindow] | None = None,
 ) -> dict[int, tuple[float, date | None]]:
     """Valeur de progression par personnage."""
     out = {}
     for character_id, snapshot in snapshots.items():
+        window = windows[character_id] if windows is not None else counter_window(snapshot, start, end)
         if key == "gathering_total":
             total, since = 0.0, None
             for kind in GATHERING_KINDS:
-                value, kind_since = delta(snapshot, f"gathering.{kind}", start, end)
+                value, kind_since = window.delta(f"gathering.{kind}")
                 total += value
                 if kind_since and (since is None or kind_since < since):
                     since = kind_since
             out[character_id] = (total, since)
         elif key == "bg_rate":
-            won, since = delta(snapshot, "bg_won", start, end)
-            played, _ = delta(snapshot, "bg_played", start, end)
+            won, since = window.delta("bg_won")
+            played, _ = window.delta("bg_played")
             out[character_id] = ((round(100 * won / played) if played >= MIN_BG_FOR_RATE else 0.0), since)
         elif key == "played":
             data = snapshot.data if isinstance(snapshot.data, dict) else {}
             out[character_id] = (round(number(data.get("played")) / 3600, 1), None)
         else:
-            out[character_id] = delta(snapshot, key, start, end)
+            out[character_id] = window.delta(key)
     return out
 
 
@@ -216,7 +221,12 @@ def _rank(entries: list[Entry]) -> list[Entry]:
 
 
 def category_entries(
-    category: Category, snapshots: dict[int, CharacterSnapshot], by: str, start: date | None, end: date
+    category: Category,
+    snapshots: dict[int, CharacterSnapshot],
+    by: str,
+    start: date | None,
+    end: date,
+    windows: dict[int, CounterWindow] | None = None,
 ) -> list[Entry]:
     entries: list[Entry] = []
     if category.source == "site":
@@ -245,7 +255,7 @@ def category_entries(
             )
         return _rank(entries)
 
-    values = _snapshot_values(snapshots, category.counter or category.key, start, end)
+    values = _snapshot_values(snapshots, category.counter or category.key, start, end, windows)
     if by == "character":
         for character_id, (value, since) in values.items():
             if value <= 0:
@@ -299,22 +309,29 @@ def category_entries(
 
 
 def compute_rankings(
-    period: str = "week", by: str = "player", now: datetime | None = None, limit: int = 10
+    period: str = "week", by: str = "player", now: datetime | None = None, limit: int = 10, *, snapshots=None
 ) -> dict:
     now = now or timezone.now()
     period = period if period in PERIODS else "week"
     by = by if by in ("player", "character") else "player"
     start, end = period_bounds(period, now)
     previous = previous_bounds(period, start)
-    snapshots = latest_snapshots()
+    if snapshots is None:
+        snapshots = latest_snapshots()
+
+    def windows(first, last):
+        return {pk: counter_window(s, first, last) for pk, s in snapshots.items()}
+
+    current = windows(start, end)
+    prior = windows(*previous) if previous else None
 
     categories = []
     for category in CATEGORIES:
-        entries = category_entries(category, snapshots, by, start, end)
+        entries = category_entries(category, snapshots, by, start, end, current)
         if previous:
             before = {
                 (e.user_id, e.character_id if by == "character" else None): e.rank
-                for e in category_entries(category, snapshots, by, previous[0], previous[1])
+                for e in category_entries(category, snapshots, by, previous[0], previous[1], prior)
             }
             for entry in entries:
                 entry.previous_rank = before.get(
@@ -352,8 +369,9 @@ def compute_rankings(
         )
 
     week_start, week_end = period_bounds("week", now)
+    weekly = current if start == week_start else windows(week_start, week_end)
     totals = {
-        key: sum(v for v, _ in _snapshot_values(snapshots, key, week_start, week_end).values())
+        key: sum(v for v, _ in _snapshot_values(snapshots, key, week_start, week_end, weekly).values())
         for key in (
             "boss_kills",
             "dungeons_done",
@@ -368,6 +386,10 @@ def compute_rankings(
     shown = current_titles(now)
     # Le Souffre-douleur accompagne les Roxors affichés : même semaine qu'eux, la semaine close sinon.
     shown_week = date.fromisoformat(shown[0]["week_start"]) if shown else week_start - timedelta(days=7)
+    mobs = guild_mobs(snapshots, start, end)
+    week_mobs = mobs if start == week_start else guild_mobs(snapshots, week_start, week_end, limit=1)
+    wanted = guild_wanted(snapshots, start, end)
+    all_wanted = wanted if start is None else guild_wanted(snapshots, None, end, limit=1)
     return {
         "period": period,
         "by": by,
@@ -378,11 +400,11 @@ def compute_rankings(
         "categories": categories,
         "titles": shown,
         "progression": guild_progression(snapshots),
-        "mobs": guild_mobs(snapshots, start, end),
-        "wanted": guild_wanted(snapshots, start, end),
-        "most_wanted": next(iter(guild_wanted(snapshots, None, end, limit=1)), None),
+        "mobs": mobs,
+        "wanted": wanted,
+        "most_wanted": next(iter(all_wanted), None),
         "mob_of_week": {
-            "current": next(iter(guild_mobs(snapshots, week_start, week_end, limit=1)), None),
+            "current": next(iter(week_mobs), None),
             "previous": next(
                 iter(guild_mobs(snapshots, shown_week, shown_week + timedelta(days=6), limit=1)),
                 None,
@@ -409,7 +431,9 @@ def current_titles(now: datetime) -> list[dict]:
     )
     if last_awarded is None:
         return []
-    titles = WeeklyTitle.objects.filter(week_start=last_awarded).select_related("user", "character")
+    titles = WeeklyTitle.objects.filter(week_start=last_awarded).select_related(
+        "user", "character__player_class"
+    )
     return [
         {
             "key": t.key,
@@ -422,6 +446,7 @@ def current_titles(now: datetime) -> list[dict]:
                 "name": t.character.name,
                 "surname": t.character.surname,
                 "player_class": t.character.player_class.slug,
+                "color": t.character.player_class.color,
             }
             if t.character
             else None,
@@ -539,7 +564,8 @@ def _character_mob_kills(snapshot: CharacterSnapshot, start: date | None, end: d
     counters = data.get("counters") if isinstance(data.get("counters"), dict) else {}
     per_mob = counters.get("mobs") if isinstance(counters.get("mobs"), dict) else None
     if per_mob is not None:
-        return {str(key): int(delta(snapshot, f"mobs.{key}", start, end)[0]) for key in per_mob}
+        window = counter_window(snapshot, start, end)
+        return {str(key): int(window.delta(f"mobs.{key}")[0]) for key in per_mob}
     if start is not None:
         return {}
     mobs = data.get("mobs") if isinstance(data.get("mobs"), dict) else {}

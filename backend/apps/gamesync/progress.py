@@ -645,19 +645,32 @@ def counting_since_day(snapshot: CharacterSnapshot) -> date | None:
         return None
 
 
-def delta(
-    snapshot: CharacterSnapshot, key: str, start: date | None, end_day: date
-) -> tuple[float, date | None]:
+@dataclass(frozen=True, slots=True)
+class CounterWindow:
+    """Deux lectures du journal partagées par tous les compteurs de la période."""
+
+    current: dict
+    baseline: dict | None = None
+    since: date | None = None
+
+    def delta(self, key: str) -> tuple[float, date | None]:
+        value = counter(self.current, key)
+        if self.baseline is not None:
+            value = max(0.0, value - counter(self.baseline, key))
+        return value, self.since
+
+
+def counter_window(
+    snapshot: CharacterSnapshot | MergedSnapshot, start: date | None, end_day: date
+) -> CounterWindow:
     """Progression d'un compteur entre la veille de `start` et la fin de `end_day`.
 
     Sans valeur connue avant `start` : si l'addon a commencé à compter pendant la période (`counting_since`),
     la base est zéro ; sinon la plus ancienne valeur connue sert de base. Dans les deux cas le jour de départ
     réel est renvoyé quand il est postérieur à `start` (« depuis le »)."""
     current, _ = counters_at(snapshot, end_day)
-    if current is None:
-        return 0.0, None
-    if start is None:
-        return counter(current, key), None
+    if current is None or start is None:
+        return CounterWindow(current or {})
     baseline, _ = counters_at(snapshot, start - timedelta(days=1))
     since = None
     if baseline is None:
@@ -667,7 +680,13 @@ def delta(
         else:
             baseline, since_day = earliest_known(snapshot)
         since = since_day if since_day > start else None
-    return max(0.0, counter(current, key) - counter(baseline, key)), since
+    return CounterWindow(current, baseline, since)
+
+
+def delta(
+    snapshot: CharacterSnapshot | MergedSnapshot, key: str, start: date | None, end_day: date
+) -> tuple[float, date | None]:
+    return counter_window(snapshot, start, end_day).delta(key)
 
 
 # --- état d'un personnage pour sa fiche ----------------------------------------------------------------

@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, permissions, status, viewsets
@@ -12,7 +13,13 @@ from apps.guild.models import GuildSettings
 from apps.notifications import services as notify
 
 from .models import Poll, PollStatus, Proposal, Vote, normalize
-from .serializers import PollSerializer, ProposalCreateSerializer, ProposalSerializer, ValidateSerializer
+from .serializers import (
+    ActivePollSerializer,
+    PollSerializer,
+    ProposalCreateSerializer,
+    ProposalSerializer,
+    ValidateSerializer,
+)
 
 
 class PollViewSet(viewsets.ModelViewSet):
@@ -20,6 +27,17 @@ class PollViewSet(viewsets.ModelViewSet):
 
     serializer_class = PollSerializer
     queryset = Poll.objects.select_related("created_by", "validated_by")
+
+    @extend_schema(responses=ActivePollSerializer(many=True))
+    @action(detail=False, methods=["get"])
+    def active(self, request):
+        polls = (
+            Poll.objects.filter(cancelled_at=None, validated_proposal=None, votes_end__gt=timezone.now())
+            .only("title", "proposals_end", "votes_end", "cancelled_at", "validated_proposal")
+            .annotate(my_vote_count=Count("proposals__votes", filter=Q(proposals__votes__user=request.user)))
+            .order_by("-created_at", "-pk")
+        )
+        return Response(ActivePollSerializer(polls, many=True).data)
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy", "cancel"):

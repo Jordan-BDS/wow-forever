@@ -18,6 +18,7 @@ urlpatterns = [
         "characters/<int:pk>/progress/", views.CharacterProgressView.as_view(), name="sync-character-progress"
     ),
     path("rankings/", views.RankingsView.as_view(), name="sync-rankings"),
+    path("highlights/", views.HighlightsView.as_view(), name="sync-highlights"),
     path("wanted/", views.WantedView.as_view(), name="sync-wanted"),
     path("bounties/", views.BountiesView.as_view(), name="sync-bounties"),
     path("bounties/<int:pk>/cancel/", views.BountyCancelView.as_view(), name="sync-bounty-cancel"),

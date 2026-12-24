@@ -23,6 +23,7 @@ from .serializers import (
     CharacterSnapshotSerializer,
     CompanionDeviceSerializer,
     CompanionStatusSerializer,
+    HighlightsSerializer,
     ImportBatchSerializer,
     ImportRequestSerializer,
     PairingCodeSerializer,
@@ -506,6 +507,18 @@ class AuctionFavoriteRecipeView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class HighlightsView(APIView):
+    """Les titres déjà attribués et la dernière prime ouverte, sans lire les exports."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(responses={200: HighlightsSerializer})
+    def get(self, request: Request) -> Response:
+        from .rankings import current_titles
+
+        return Response({"titles": current_titles(timezone.now()), "bounty": bounties.latest_open()})
+
+
 class RankingsView(APIView):
     """Classements de guilde pour une période (week, month, season, all), par joueur ou par personnage."""
 
@@ -519,11 +532,18 @@ class RankingsView(APIView):
     def get(self, request: Request) -> Response:
         from django.core.cache import cache
 
-        from . import rankings
+        from . import dashboard, rankings
 
         period = request.query_params.get("period", "week")
         by = request.query_params.get("by", "player")
-        key = f"gamesync:rankings:{period}:{by}"
+        period = period if period in rankings.PERIODS else "week"
+        by = by if by in ("player", "character") else "player"
+        now = timezone.now()
+        if (period, by) == ("week", "player"):
+            prepared = dashboard.weekly_report(now)
+            if prepared is not None:
+                return Response(prepared)
+        key = f"gamesync:rankings:{period}:{by}:{rankings.period_bounds(period, now)[1]}"
         data = cache.get(key)
         if data is None:
             # Un worker sert plusieurs requêtes à la fois (threads) : une seule calcule, les autres attendent
@@ -531,6 +551,6 @@ class RankingsView(APIView):
             with _RANKING:
                 data = cache.get(key)
                 if data is None:
-                    data = rankings.compute_rankings(period, by)
+                    data = rankings.compute_rankings(period, by, now)
                     cache.set(key, data, 60)
         return Response(data)

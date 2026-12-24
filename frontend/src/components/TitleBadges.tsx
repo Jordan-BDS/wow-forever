@@ -20,9 +20,7 @@ const units: Record<string, string> = {
 };
 
 export function Award({ title }: { title: WeeklyTitle }) {
-  const gamedata = useGameData();
   const { character, user, label, key, value } = title;
-  const pc = character ? findClass(gamedata.data, character.player_class) : undefined;
   return (
     <div className="award">
       <Portrait slug={character?.player_class} className="size-11" />
@@ -32,7 +30,7 @@ export function Award({ title }: { title: WeeklyTitle }) {
           to={character ? `/personnages/${character.id}` : `/membres/${user.id}`}
           className="block font-display text-lg text-text hover:underline [overflow-wrap:anywhere]"
         >
-          <ClassName playerClass={pc}>{character?.name ?? user.display_name}</ClassName>
+          <ClassName playerClass={character ?? undefined}>{character?.name ?? user.display_name}</ClassName>
         </Link>
         <p className="text-xs text-muted">
           {value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} {units[key]}

@@ -23,6 +23,7 @@ export type Proposal = components["schemas"]["Proposal"];
 export type Instance = components["schemas"]["Instance"];
 export type InstanceKind = Instance["kind"];
 export type GuildEvent = components["schemas"]["Event"];
+export type UpcomingEvent = components["schemas"]["UpcomingEvent"];
 export type EventRequest = components["schemas"]["EventRequest"];
 export type EventKind = GuildEvent["kind"];
 export type EventStatus = GuildEvent["effective_status"];

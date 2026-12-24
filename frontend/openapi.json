@@ -2464,6 +2464,35 @@
                 }
             }
         },
+        "/api/events/upcoming/": {
+            "get": {
+                "operationId": "events_upcoming_list",
+                "description": "Événements de l'agenda. Tout membre peut en créer ; l'organisateur ou un officier les gère.",
+                "tags": [
+                    "events"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/UpcomingEvent"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/gamedata/": {
             "get": {
                 "operationId": "gamedata_retrieve",
@@ -3262,6 +3291,35 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/Poll"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/polls/active/": {
+            "get": {
+                "operationId": "polls_active_list",
+                "description": "Sondages à propositions : lecture pour tous, réglages par les officiers, validation par le GM.",
+                "tags": [
+                    "polls"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ActivePoll"
+                                    }
                                 }
                             }
                         },
@@ -4419,6 +4477,32 @@
                 }
             }
         },
+        "/api/sync/highlights/": {
+            "get": {
+                "operationId": "sync_highlights_retrieve",
+                "description": "Les titres déjà attribués et la dernière prime ouverte, sans lire les exports.",
+                "tags": [
+                    "sync"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Highlights"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/sync/import/": {
             "post": {
                 "operationId": "sync_import_create",
@@ -4833,6 +4917,60 @@
                 ],
                 "type": "string",
                 "description": "* `merge` - merge\n* `create` - create\n* `ignore` - ignore"
+            },
+            "ActivePoll": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "title": {
+                        "type": "string",
+                        "readOnly": true,
+                        "title": "Titre"
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ActivePollStatusEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "proposals_end": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "title": "Fin des propositions"
+                    },
+                    "votes_end": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "title": "Fin des votes"
+                    },
+                    "my_vote_count": {
+                        "type": "integer",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "my_vote_count",
+                    "proposals_end",
+                    "status",
+                    "title",
+                    "votes_end"
+                ]
+            },
+            "ActivePollStatusEnum": {
+                "enum": [
+                    "proposals",
+                    "votes"
+                ],
+                "type": "string",
+                "description": "* `proposals` - proposals\n* `votes` - votes"
             },
             "AvailabilitySlot": {
                 "type": "object",
@@ -5978,7 +6116,7 @@
                     "kind": {
                         "allOf": [
                             {
-                                "$ref": "#/components/schemas/EventKindEnum"
+                                "$ref": "#/components/schemas/KindE39Enum"
                             }
                         ],
                         "title": "Type"
@@ -6143,16 +6281,6 @@
                     "updated_at"
                 ]
             },
-            "EventKindEnum": {
-                "enum": [
-                    "raid",
-                    "dungeon",
-                    "pvp",
-                    "social"
-                ],
-                "type": "string",
-                "description": "* `raid` - Raid\n* `dungeon` - Donjon\n* `pvp` - PvP\n* `social` - Social / autre"
-            },
             "EventRequest": {
                 "type": "object",
                 "properties": {
@@ -6165,7 +6293,7 @@
                     "kind": {
                         "allOf": [
                             {
-                                "$ref": "#/components/schemas/EventKindEnum"
+                                "$ref": "#/components/schemas/KindE39Enum"
                             }
                         ],
                         "title": "Type"
@@ -6459,6 +6587,153 @@
                     "discord_client_secret_set",
                     "discord_login_ready",
                     "updated_at"
+                ]
+            },
+            "HighlightBounty": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "target": {
+                        "type": "string"
+                    },
+                    "guild": {
+                        "type": "boolean"
+                    },
+                    "poster": {
+                        "$ref": "#/components/schemas/HighlightUser"
+                    },
+                    "amount": {
+                        "type": "integer"
+                    },
+                    "item_name": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "item_count": {
+                        "type": "integer"
+                    },
+                    "kill_count": {
+                        "type": "integer"
+                    },
+                    "max_kills": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "amount",
+                    "guild",
+                    "id",
+                    "item_count",
+                    "item_name",
+                    "kill_count",
+                    "max_kills",
+                    "poster",
+                    "target"
+                ]
+            },
+            "HighlightCharacter": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "surname": {
+                        "type": "string"
+                    },
+                    "player_class": {
+                        "type": "string"
+                    },
+                    "color": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "color",
+                    "id",
+                    "name",
+                    "player_class",
+                    "surname"
+                ]
+            },
+            "HighlightTitle": {
+                "type": "object",
+                "properties": {
+                    "key": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "week_start": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "value": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "user": {
+                        "$ref": "#/components/schemas/HighlightUser"
+                    },
+                    "character": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/HighlightCharacter"
+                            }
+                        ],
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "character",
+                    "key",
+                    "label",
+                    "user",
+                    "value",
+                    "week_start"
+                ]
+            },
+            "HighlightUser": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "display_name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "display_name",
+                    "id"
+                ]
+            },
+            "Highlights": {
+                "type": "object",
+                "properties": {
+                    "titles": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/HighlightTitle"
+                        }
+                    },
+                    "bounty": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/HighlightBounty"
+                            }
+                        ],
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "bounty",
+                    "titles"
                 ]
             },
             "ImportBatch": {
@@ -6968,6 +7243,16 @@
                     "name"
                 ]
             },
+            "KindE39Enum": {
+                "enum": [
+                    "raid",
+                    "dungeon",
+                    "pvp",
+                    "social"
+                ],
+                "type": "string",
+                "description": "* `raid` - Raid\n* `dungeon` - Donjon\n* `pvp` - PvP\n* `social` - Social / autre"
+            },
             "KnownRecipes": {
                 "type": "object",
                 "properties": {
@@ -7316,7 +7601,7 @@
                     "kind": {
                         "allOf": [
                             {
-                                "$ref": "#/components/schemas/EventKindEnum"
+                                "$ref": "#/components/schemas/KindE39Enum"
                             }
                         ],
                         "title": "Type"
@@ -8518,6 +8803,32 @@
                     "role"
                 ]
             },
+            "SignupPreview": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Status643Enum"
+                            }
+                        ],
+                        "readOnly": true,
+                        "title": "Statut"
+                    },
+                    "placement": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/PlacementEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "placement",
+                    "status"
+                ]
+            },
             "SignupWriteRequest": {
                 "type": "object",
                 "description": "Inscription (création ou mise à jour) : personnage, rôle, statut, commentaire.",
@@ -8969,6 +9280,126 @@
                     "id",
                     "name",
                     "talents"
+                ]
+            },
+            "UpcomingEvent": {
+                "type": "object",
+                "description": "Juste la carte d'accueil, sans publier la liste des inscrits.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "title": {
+                        "type": "string",
+                        "readOnly": true,
+                        "title": "Titre"
+                    },
+                    "kind": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/KindE39Enum"
+                            }
+                        ],
+                        "readOnly": true,
+                        "title": "Type"
+                    },
+                    "instance": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "starts_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "title": "Début"
+                    },
+                    "effective_status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EffectiveStatusEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "signups_open": {
+                        "type": "boolean",
+                        "readOnly": true
+                    },
+                    "max_size": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "readOnly": true,
+                        "nullable": true,
+                        "title": "Taille max"
+                    },
+                    "min_level": {
+                        "type": "integer",
+                        "maximum": 60,
+                        "minimum": 1,
+                        "readOnly": true,
+                        "nullable": true,
+                        "title": "Niveau minimum"
+                    },
+                    "need_tanks": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true,
+                        "title": "Tanks souhaités"
+                    },
+                    "need_heals": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true,
+                        "title": "Heals souhaités"
+                    },
+                    "need_dps": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true,
+                        "title": "DPS souhaités"
+                    },
+                    "confirmed": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/RoleCount"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "my_signup": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SignupPreview"
+                            }
+                        ],
+                        "nullable": true,
+                        "readOnly": true
+                    },
+                    "organizer": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Owner"
+                            }
+                        ],
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "confirmed",
+                    "effective_status",
+                    "id",
+                    "kind",
+                    "max_size",
+                    "min_level",
+                    "my_signup",
+                    "need_dps",
+                    "need_heals",
+                    "need_tanks",
+                    "organizer",
+                    "signups_open",
+                    "starts_at",
+                    "title"
                 ]
             },
             "ValidateRequest": {

@@ -45,7 +45,7 @@ l'URL de retour OAuth à déclarer côté Discord est donc `http://localhost:800
 | backend | `uv run python manage.py seed_gamedata` | recharge les données de référence sans toucher aux ajouts manuels |
 | backend | `uv run python manage.py discord_setup_channels` | crée les salons agenda / demande-de-craft en lecture seule et les enregistre (rejouable) |
 | backend | `uv run python manage.py runbot` | lance le bot Discord (outbox, rappels, commandes slash, révocation, synchro de l'onglet Événements) |
-| backend | `uv run python manage.py scan_reminders [--loop]` | balaye une fois (ou en boucle) les tâches dues : titres du lundi, rappels, phases des sondages ; c'est le service `scheduler` du compose, filet de sécurité si le bot est arrêté |
+| backend | `uv run python manage.py scan_reminders --dashboard [--loop --interval 60]` | traite les titres du lundi, les rappels et les phases des sondages, puis prépare le classement hebdomadaire et la progression des primes |
 | backend | `uv run python manage.py import_gamedata` | télécharge les tables du client WoW Forever (wago.tools) et importe objets, sets, enchantements, talents, recettes (~2 min, rejouable) ; les objets que le client connaît sans fiche dans aucune table (ajouts de Forever envoyés en jeu par le serveur) sont demandés à Wowhead, une fois, y compris ceux que Wowhead ne connaît pas (premier import plus long ; `--force-download` les redemande tous, pour reprendre les noms traduits et les objets ajoutés depuis) |
 | backend | `uv run python manage.py blizzard_probe --character prenom-nom` | sonde l'API Battle.net de Forever (fiche, sous-ressources, guilde) et écrit les JSON dans `data/blizzard/` ; `blizzard_import` archive tout le monde (identifiants dans `.env`) |
 
@@ -131,8 +131,16 @@ make deploy MODE=caddy
 
 Caddy obtient le certificat HTTPS tout seul (le domaine doit pointer sur le VPS, ports 80 et 443 ouverts).
 
-Cinq services : `db`, `web`, `bot`, `scheduler` (balayage des tâches dues toutes les 5 min, au cas où le bot tombe ;
-il remplit la file d'envoi, le bot la vide) et `caddy`.
+Les cinq services sont `db`, `web`, `bot`, `scheduler` et `caddy`. Le `scheduler` traite les tâches dues chaque
+minute, même si le bot est arrêté. Le bot vide la file d'envoi lorsqu'il tourne.
+
+Le même service prépare en base le classement hebdomadaire par joueur et les compteurs des primes.
+Déployer `web` et `scheduler` ensemble avec `make deploy` pour appliquer la migration et démarrer le calcul.
+L'accueil lit directement les titres attribués et la dernière prime ouverte. Sa progression dépend du dernier
+passage réussi du service. Les détails et les paiements des primes continuent à utiliser les exports.
+Si le classement préparé manque, date de la veille à Paris ou a plus de cinq minutes, la page Classements
+le recalcule à la demande.
+
 Mises à jour : `make update` (git pull puis build et redémarrage). Sauvegardes : `make backup`, ou
 `deploy/backup.sh` dans la crontab. `make help` liste les autres commandes (`down`, `logs`, `ps`, `shell`,
 `migrate`, `import-gamedata`…). Le Makefile se lance depuis la racine du dépôt.

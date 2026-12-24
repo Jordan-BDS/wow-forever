@@ -1,9 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useBounties, rewardParts } from "@/api/bounties";
-import type { GuildEvent } from "@/api/client";
-import { usePolls, useEvents } from "@/api/hooks";
-import { useRankings } from "@/api/sync";
+import { rewardParts } from "@/api/bounties";
+import type { UpcomingEvent } from "@/api/client";
+import { activePollsQuery, highlightsQuery, upcomingEventsQuery } from "@/api/hooks";
 import { useGuild } from "@/api/guild";
 import { EventRow, RoleSummary, SignupBadge, EventVista } from "@/components/EventBits";
 import { Icon, type IconName } from "@/components/Icon";
@@ -42,7 +42,7 @@ function Heading({
   );
 }
 
-function Spotlight({ event }: { event?: GuildEvent }) {
+function Spotlight({ event }: { event?: UpcomingEvent }) {
   const guild = useGuild();
   const to = event ? `/agenda/${event.id}` : "/agenda/nouveau";
   return (
@@ -133,13 +133,11 @@ function Dispatch({
 }
 
 function GuildNews() {
-  const polls = usePolls();
-  const bounties = useBounties();
-  const open = (polls.data ?? []).filter((p) => p.status === "proposals" || p.status === "votes");
+  const polls = useQuery(activePollsQuery);
+  const highlights = useQuery(highlightsQuery);
+  const open = polls.data ?? [];
   const poll = open.find((p) => !p.my_vote_count) ?? open[0];
-  const latest = bounties.data?.bounties
-    .filter((b) => b.status === "open")
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  const latest = highlights.data?.bounty;
   return (
     <section className="home-block">
       <Heading icon="guild" to={open.length > 1 ? "/sondages" : undefined} more={open.length + " sondages"}>
@@ -166,24 +164,24 @@ function GuildNews() {
             {polls.isError ? "Sondages indisponibles" : "Aucun vote en cours"}
           </Dispatch>
         )}
-        {bounties.isPending ? (
+        {highlights.isPending ? (
           <Skeleton card className="min-h-24" />
         ) : latest ? (
           <Dispatch
             icon="hunt"
             to="/primes"
             tag="Dernière prime"
-            sub={`${latest.poster.display_name} · ${latest.kills.length}/${latest.max_kills} kill${latest.max_kills > 1 ? "s" : ""}`}
+            sub={`${latest.poster.display_name} · ${latest.kill_count}/${latest.max_kills} kill${latest.max_kills > 1 ? "s" : ""}`}
           >
             {latest.guild && "Guilde "}
             {latest.target}{" "}
             <span className="text-gold">
-              · {rewardParts(latest.amount, latest.item_count, latest.item?.name).join(" + ")}
+              · {rewardParts(latest.amount, latest.item_count, latest.item_name ?? undefined).join(" + ")}
             </span>
           </Dispatch>
         ) : (
           <Dispatch icon="hunt" to="/primes" tag="Primes" sub="Voir les contrats">
-            {bounties.isError ? "Primes indisponibles" : "Aucune prime en cours"}
+            {highlights.isError ? "Primes indisponibles" : "Aucune prime en cours"}
           </Dispatch>
         )}
       </div>
@@ -192,7 +190,7 @@ function GuildNews() {
 }
 
 function WeeklyHonors() {
-  const { data, isPending, isError } = useRankings("week", "player");
+  const { data, isPending, isError } = useQuery(highlightsQuery);
   if (isPending) return <Skeleton card className="h-24" />;
   const titles = data?.titles ?? [];
   if (!titles.length)
@@ -229,11 +227,9 @@ function WeeklyHonors() {
 }
 
 export function HomePage() {
-  const events = useEvents();
+  const events = useQuery(upcomingEventsQuery);
   const [countdown] = useState(() => launchPhase(new Date()) !== "over");
-  const [next, ...others] = (events.data ?? [])
-    .filter((e) => e.effective_status === "planned")
-    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const [next, ...others] = events.data ?? [];
   return (
     <div className="guild-home">
       {events.isPending ? (

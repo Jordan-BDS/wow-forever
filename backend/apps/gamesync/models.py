@@ -162,6 +162,16 @@ class IgnoredCharacter(models.Model):
         return f"{self.name or self.guid} ({self.user})"
 
 
+class WeeklyReport(models.Model):
+    """Dernier classement hebdomadaire partagé entre le scheduler et le serveur web."""
+
+    computed_at = models.DateTimeField()
+    data = models.JSONField()
+
+    def __str__(self) -> str:
+        return f"Classement de la semaine du {self.data.get('start', self.computed_at.date())}"
+
+
 class WeeklyTitle(models.Model):
     """Titre de la semaine, attribué dès lundi minuit sur la semaine close, jamais remis en cause."""
 
@@ -405,6 +415,8 @@ class Bounty(models.Model):
     )
     item_count = models.PositiveIntegerField("Objets par kill", default=0)
     max_kills = models.PositiveIntegerField("Kills payés au plus", default=1)
+    # Projection pour l'accueil uniquement. Les règlements utilisent toujours le journal des kills.
+    recorded_kills = models.PositiveIntegerField(default=0, editable=False)
     note = models.CharField("Mot du commanditaire", max_length=200, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     cancelled_at = models.DateTimeField(null=True, blank=True)

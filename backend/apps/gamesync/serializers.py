@@ -3,6 +3,45 @@ from rest_framework import serializers
 from .models import CharacterSnapshot, CompanionDevice, ImportBatch, SnapshotStatus
 
 
+class HighlightUserSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    display_name = serializers.CharField()
+
+
+class HighlightCharacterSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    surname = serializers.CharField()
+    player_class = serializers.CharField()
+    color = serializers.CharField()
+
+
+class HighlightTitleSerializer(serializers.Serializer):
+    key = serializers.CharField()
+    label = serializers.CharField()
+    week_start = serializers.DateField()
+    value = serializers.FloatField()
+    user = HighlightUserSerializer()
+    character = HighlightCharacterSerializer(allow_null=True)
+
+
+class HighlightBountySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    target = serializers.CharField()
+    guild = serializers.BooleanField()
+    poster = HighlightUserSerializer()
+    amount = serializers.IntegerField()
+    item_name = serializers.CharField(allow_null=True)
+    item_count = serializers.IntegerField()
+    kill_count = serializers.IntegerField()
+    max_kills = serializers.IntegerField()
+
+
+class HighlightsSerializer(serializers.Serializer):
+    titles = HighlightTitleSerializer(many=True)
+    bounty = HighlightBountySerializer(allow_null=True)
+
+
 class PairingCodeSerializer(serializers.Serializer):
     code = serializers.CharField()
     expires_at = serializers.DateTimeField()

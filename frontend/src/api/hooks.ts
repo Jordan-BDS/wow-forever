@@ -63,6 +63,22 @@ export const pollsQuery = queryOptions({
   queryFn: () => unwrap(api.GET("/api/polls/")),
 });
 
+// La même clé de départ que la liste complète pour être invalidé après une mutation.
+export const activePollsQuery = queryOptions({
+  queryKey: [...KEYS.polls, "active"],
+  queryFn: () => unwrap(api.GET("/api/polls/active/")),
+});
+
+export const upcomingEventsQuery = queryOptions({
+  queryKey: [...KEYS.events, "upcoming"],
+  queryFn: () => unwrap(api.GET("/api/events/upcoming/")),
+});
+
+export const highlightsQuery = queryOptions({
+  queryKey: ["sync", "highlights"],
+  queryFn: () => unwrap(api.GET("/api/sync/highlights/")),
+});
+
 export function usePolls() {
   return useQuery(pollsQuery);
 }

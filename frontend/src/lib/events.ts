@@ -120,11 +120,11 @@ export function eventDay(iso: string, now = new Date()) {
   return day[0].toUpperCase() + day.slice(1);
 }
 
-export function roleNeeds(event: GuildEvent) {
+export function roleNeeds(event: Pick<GuildEvent, "need_tanks" | "need_heals" | "need_dps">) {
   return { tank: event.need_tanks, heal: event.need_heals, dps: event.need_dps };
 }
 
-export function confirmedLabel(event: GuildEvent) {
+export function confirmedLabel(event: Pick<GuildEvent, "confirmed" | "max_size">) {
   const { tank, heal, dps } = event.confirmed;
   const count = tank + heal + dps;
   return `${count}${event.max_size ? " / " + event.max_size : ""} confirmé${count > 1 ? "s" : ""}`;

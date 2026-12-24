@@ -177,5 +177,42 @@ class EventSerializer(serializers.ModelSerializer):
         return SignupSerializer(mine).data if mine else None
 
 
+class SignupPreviewSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Signup
+        fields = ["status", "placement"]
+        read_only_fields = fields
+
+
+class UpcomingEventSerializer(EventSerializer):
+    """Juste la carte d'accueil, sans publier la liste des inscrits."""
+
+    class Meta(EventSerializer.Meta):
+        fields = [
+            "id",
+            "title",
+            "kind",
+            "instance",
+            "starts_at",
+            "effective_status",
+            "signups_open",
+            "max_size",
+            "min_level",
+            "need_tanks",
+            "need_heals",
+            "need_dps",
+            "confirmed",
+            "my_signup",
+            "organizer",
+        ]
+        read_only_fields = fields
+
+    @extend_schema_field(SignupPreviewSerializer(allow_null=True))
+    def get_my_signup(self, event: Event) -> dict | None:
+        user = self.context["request"].user
+        mine = next((s for s in event.signups.all() if s.user_id == user.pk), None)
+        return SignupPreviewSerializer(mine).data if mine else None
+
+
 class DuplicateSerializer(serializers.Serializer):
     starts_at = serializers.DateTimeField()

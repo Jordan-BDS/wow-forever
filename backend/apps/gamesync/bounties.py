@@ -75,8 +75,14 @@ def player_kills() -> list[dict]:
     cached = cache.get(KILLS_CACHE)
     if cached is not None:
         return cached
+    kills = kills_from_snapshots(latest_snapshots())
+    cache.set(KILLS_CACHE, kills, KILLS_TTL)
+    return kills
+
+
+def kills_from_snapshots(snapshots: dict) -> list[dict]:
     kills = []
-    for snapshot in latest_snapshots().values():
+    for snapshot in snapshots.values():
         data = snapshot.data if isinstance(snapshot.data, dict) else {}
         who = _who(snapshot.character)
         for event in data.get("events") or []:
@@ -95,7 +101,6 @@ def player_kills() -> list[dict]:
                     }
                 )
     kills.sort(key=lambda k: k["t"])
-    cache.set(KILLS_CACHE, kills, KILLS_TTL)
     return kills
 
 
@@ -247,6 +252,30 @@ def _ledger(bounties: list[dict]) -> list[dict]:
     return sorted(
         lines, key=lambda row: (-row["amount"], row["from"]["display_name"], row["to"]["display_name"])
     )
+
+
+def latest_open() -> dict | None:
+    """Une seule prime avec son avancement, sans le registre des paiements."""
+    from django.db.models import F
+
+    bounty = (
+        Bounty.objects.filter(cancelled_at=None, recorded_kills__lt=F("max_kills"))
+        .select_related("poster", "item")
+        .first()
+    )
+    if not bounty:
+        return None
+    return {
+        "id": bounty.pk,
+        "target": bounty.target_name,
+        "guild": bounty.is_guild,
+        "poster": _user(bounty.poster),
+        "amount": bounty.amount,
+        "item_name": bounty.item.name if bounty.item_id else None,
+        "item_count": bounty.item_count if bounty.item_id else 0,
+        "kill_count": bounty.recorded_kills,
+        "max_kills": bounty.max_kills,
+    }
 
 
 def report(user) -> dict:

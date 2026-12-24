@@ -1,6 +1,7 @@
 // Primes posées à la main sur des joueurs ou des guildes adverses : liste, pose, annulation, paiements déclarés, registre des dettes.
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { highlightsQuery } from "./hooks";
 
 export type BountyUser = { id: number; display_name: string };
 export type BountyItem = { id: number; name: string; quality: number; icon_url: string };
@@ -98,7 +99,10 @@ function useBountyAction<T>(run: (input: T) => Promise<{ data?: unknown; error?:
       if (error || !data) throw error ?? new Error();
       return data as unknown as BountyReport;
     },
-    onSuccess: (report) => queryClient.setQueryData(KEY, report),
+    onSuccess: (report) => {
+      queryClient.setQueryData(KEY, report);
+      return queryClient.invalidateQueries({ queryKey: highlightsQuery.queryKey });
+    },
   });
 }
 

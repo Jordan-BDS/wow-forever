@@ -43,7 +43,7 @@ services:
       web:
         condition: service_started
 
-  # Filet de sécurité : le même balayage des tâches dues que le bot, toutes les 5 min, au cas où le bot est arrêté
+  # Prépare le classement et la progression des primes. Reprend les tâches dues si le bot est arrêté
   # (titres du lundi, rappels, phases des sondages). Les envois Discord restent à la charge du bot.
   scheduler:
     build: ../backend
@@ -51,7 +51,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-wow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-wow}
-    entrypoint: ["python", "manage.py", "scan_reminders", "--loop", "--interval", "300"]
+    entrypoint: ["python", "manage.py", "scan_reminders", "--loop", "--interval", "60", "--dashboard"]
     depends_on:
       db:
         condition: service_healthy
