@@ -267,9 +267,7 @@
   }
   .awards {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    padding: 16px 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     background: linear-gradient(112deg, #e5bb7609, transparent 28%), var(--color-surface);
     border: 1px solid var(--color-border);
     border-top-color: #75644b;
@@ -279,14 +277,17 @@
     display: flex;
     gap: 14px;
     align-items: center;
-    min-height: 62px;
+    padding: 15px 20px;
+    min-height: 94px;
     line-height: 1.35;
   }
-  .awards .award {
-    padding: 2px 20px;
-  }
-  .award + .award {
-    border-left: 1px solid #51616a7a;
+  @media (min-width: 706px) {
+    .award:not(:nth-child(3n + 1)) {
+      border-left: 1px solid #51616a7a;
+    }
+    .award:nth-child(n + 4) {
+      border-top: 1px solid var(--color-border);
+    }
   }
 
   @media (max-width: 925px) {
@@ -306,9 +307,7 @@
     }
     .award {
       gap: 10px;
-    }
-    .awards .award {
-      padding: 3px 13px;
+      padding-inline: 13px;
     }
     .medallion {
       width: 37px;
@@ -356,16 +355,15 @@
       grid-template-rows: auto;
     }
     .awards {
-      grid-auto-flow: row;
       grid-template-columns: 1fr;
       padding: 0 14px;
     }
-    .awards .award {
-      padding: 13px 3px;
+    .award {
+      min-height: 76px;
+      padding: 10px 3px;
       gap: 14px;
     }
     .award + .award {
-      border-left: 0;
       border-top: 1px solid var(--color-border);
     }
   }

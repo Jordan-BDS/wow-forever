@@ -8,10 +8,10 @@ import { useGuild } from "@/api/guild";
 import { EventRow, RoleSummary, SignupBadge, EventVista } from "@/components/EventBits";
 import { Icon, type IconName } from "@/components/Icon";
 import { LaunchCountdown } from "@/components/LaunchCountdown";
-import { Award } from "@/components/TitleBadges";
+import { TitleCards } from "@/components/TitleBadges";
 import { Card, Skeleton } from "@/components/ui";
 import { confirmedLabel, EVENT_KIND_LABEL, eventDay, formatTime } from "@/lib/events";
-import { formatRemaining, weekSpan } from "@/lib/game";
+import { formatRemaining } from "@/lib/game";
 import { launchPhase } from "@/lib/launch";
 import city from "@/assets/bg.webp";
 
@@ -207,9 +207,6 @@ function WeeklyHonors() {
         </Link>
       </div>
     );
-  // Trois titres différents chaque semaine, avec un ordre stable pendant la semaine.
-  const start = (Math.floor(Date.parse(titles[0].week_start) / 604800000) * 3) % titles.length;
-  const featured = [...titles.slice(start), ...titles.slice(0, start)].slice(0, 3);
   return (
     <section className="home-block">
       <Heading icon="cup" to="/classements" more="Classements">
@@ -217,11 +214,7 @@ function WeeklyHonors() {
           Roxors<span className="hidden sm:inline"> de la semaine passée</span>
         </span>
       </Heading>
-      <div className="awards" aria-label={weekSpan(titles[0].week_start)}>
-        {featured.map((t) => (
-          <Award key={t.key} title={t} />
-        ))}
-      </div>
+      <TitleCards titles={titles} />
     </section>
   );
 }

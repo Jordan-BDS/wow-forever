@@ -63,9 +63,7 @@ export function RankingsPage() {
     <>
       <PageTitle>Classements de la guilde</PageTitle>
 
-      {data.titles.length > 0 && (
-        <TitlesRow titles={data.titles} mob={data.mob_of_week.previous} wanted={data.most_wanted} />
-      )}
+      {data.titles.length > 0 && <TitlesRow titles={data.titles} />}
 
       <details className="mb-6">
         <summary className="mb-3 text-gold">Course aux titres de cette semaine</summary>
@@ -131,15 +129,7 @@ export function RankingsPage() {
   );
 }
 
-function TitlesRow({
-  titles,
-  mob,
-  wanted,
-}: {
-  titles: Rankings["titles"];
-  mob: Rankings["mob_of_week"]["previous"];
-  wanted: Rankings["most_wanted"];
-}) {
+function TitlesRow({ titles }: { titles: Rankings["titles"] }) {
   return (
     <section className="mb-8">
       <div className="mb-2 flex flex-wrap items-baseline gap-3">
@@ -148,7 +138,7 @@ function TitlesRow({
           {weekSpan(titles[0].week_start)} · attribués lundi à minuit, figés ensuite
         </span>
       </div>
-      <TitleCards titles={titles} mob={mob} wanted={wanted} />
+      <TitleCards titles={titles} showMembers />
     </section>
   );
 }

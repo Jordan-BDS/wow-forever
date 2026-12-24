@@ -1,22 +1,10 @@
 import { Link } from "react-router";
 import { useGameData } from "@/api/hooks";
 import { formatValue, useRankings } from "@/api/sync";
-import { CharacterName, ClassName } from "@/components/game";
+import { CharacterName } from "@/components/game";
 import { Card, Skeleton } from "@/components/ui";
 import { findClass } from "@/lib/game";
-
-/** Les catégories qui donnent un Roxor, avec le nom du titre en jeu. */
-const RACES: { key: string; title: string }[] = [
-  { key: "gathering_total", title: "Farmeur chinois" },
-  { key: "hk", title: "Calamité de la Horde" },
-  { key: "boss_kills", title: "Fléau des boss" },
-  { key: "kills", title: "Machine à tuer" },
-  { key: "deaths", title: "Lord Fragilux" },
-  { key: "crafted_total", title: "MacGyver" },
-  { key: "quests", title: "Larbin de Hurlevent" },
-  { key: "fishing", title: "Nat Pagle" },
-  { key: "bounty", title: "Chasseur de primes" },
-];
+import { WEEKLY_TITLES } from "@/lib/weeklyTitles";
 
 /** Classements provisoires de la semaine. */
 export function WeekWidget() {
@@ -32,8 +20,8 @@ export function WeekWidget() {
           aria-label="Chargement des classements de la semaine"
           className="mt-4 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3"
         >
-          {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="space-y-2">
+          {WEEKLY_TITLES.map(({ key }) => (
+            <div key={key} className="space-y-2">
               <Skeleton className="h-4 w-32" />
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-3" />
@@ -46,9 +34,10 @@ export function WeekWidget() {
     );
   }
   if (!data || data.characters === 0) return null;
-  const races = RACES.map((r) => ({ ...r, category: data.categories.find((c) => c.key === r.key) })).filter(
-    (r) => r.category && r.category.entries.length > 0,
-  );
+  const races = WEEKLY_TITLES.flatMap(({ category: key, label }) => {
+    const category = data.categories.find((c) => c.key === key);
+    return category?.entries.length ? [{ category, title: label }] : [];
+  });
   if (races.length === 0) return null;
   return (
     <Card className="md:col-span-2">
@@ -59,12 +48,12 @@ export function WeekWidget() {
         </span>
       </div>
       <div className="mt-4 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-        {races.map(({ key, title, category }) => (
-          <div key={key} className="text-sm">
-            <div className={category!.shame ? "text-danger" : "text-gold-light"}>{title}</div>
-            <div className="text-xs text-muted">{category!.label}</div>
+        {races.map(({ title, category }) => (
+          <div key={category.key} className="text-sm">
+            <div className={category.shame ? "text-danger" : "text-gold-light"}>{title}</div>
+            <div className="text-xs text-muted">{category.label}</div>
             <ol className="mt-2 space-y-1">
-              {category!.entries.slice(0, 3).map((e) => (
+              {category.entries.slice(0, 3).map((e) => (
                 <li key={e.user.id} className="flex justify-between gap-6">
                   <span className="truncate">
                     <span className="mr-1 inline-block w-5 text-right text-muted">{e.rank}.</span>
@@ -80,51 +69,12 @@ export function WeekWidget() {
                       <Link to={`/membres/${e.user.id}`}>{e.user.display_name}</Link>
                     )}
                   </span>
-                  <span className="font-mono text-muted">{formatValue(category!, e.value)}</span>
+                  <span className="font-mono text-muted">{formatValue(category, e.value)}</span>
                 </li>
               ))}
             </ol>
           </div>
         ))}
-        {data.wanted.length > 0 && (
-          <div className="text-sm">
-            <Link to="/wanted" className="text-danger hover:text-danger">
-              Wanted
-            </Link>
-            <div className="text-xs text-muted">Têtes mises à prix cette semaine</div>
-            <ol className="mt-2 space-y-1">
-              {data.wanted.slice(0, 3).map((e, i) => (
-                <li key={e.key} className="flex justify-between gap-6">
-                  <span className="truncate">
-                    <span className="mr-1 inline-block w-5 text-right text-muted">{i + 1}.</span>
-                    <ClassName playerClass={findClass(gamedata.data, e.class)}>{e.name}</ClassName>
-                  </span>
-                  <span className="shrink-0 font-mono text-muted">
-                    {e.points} pt{e.points > 1 ? "s" : ""}
-                    {e.kills > 0 ? ` · ${e.kills}× abattu` : ""}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-        {data.mobs.length > 0 && (
-          <div className="text-sm">
-            <div className="text-gold-light">Souffre-douleur</div>
-            <div className="text-xs text-muted">Créatures les plus tuées</div>
-            <ol className="mt-2 space-y-1">
-              {data.mobs.slice(0, 3).map((m, i) => (
-                <li key={m.key} className="flex justify-between gap-6">
-                  <span className="truncate">
-                    <span className="mr-1 inline-block w-5 text-right text-muted">{i + 1}.</span>
-                    {m.name}
-                  </span>
-                  <span className="shrink-0 font-mono text-muted">{m.kills}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
       </div>
     </Card>
   );
