@@ -702,7 +702,7 @@ fn modified_at(path: &Path) -> Option<i64> {
     i64::try_from(seconds).ok()
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AuctionOutcome {
     /// Le site refuse les prix de ce compte : aucun fichier n'a été lu.

@@ -23,6 +23,27 @@ def click(b):
     b.scripts.OnClick(b)
 
 
+def test_missing_and_empty_catalogues_have_different_recovery_steps(member):
+    lua = boot()
+    g = lua.globals()
+    login(lua)
+    g.SlashCmdList.WOWFOREVERGUILDE("metiers")
+    panel = g.WoWForeverGuildeWorkshop
+    assert "Quitte complètement WoW" in panel.empty.text
+    assert "Récupérer" in panel.empty.text
+    assert "Compléter depuis le site" in panel.empty.text
+    assert "Catalogue non synchronisé" in panel.scan.text
+
+    book = guild_workshop(member)
+    book["recipes"] = []
+    g.WoWForeverGuildeDB.workshop = lua.table_from(book, recursive=True)
+    g._NS.Workshop.Load()
+    click(panel.tabs[1])
+    assert "aucune recette" in panel.empty.text
+    assert "Catalogue du site" in panel.scan.text
+    assert not list(g.WoWForeverGuildeDB.errors.values())
+
+
 def test_workshop_roundtrip(world, member, other_member, as_user):  # noqa: F811
     lua = boot()
     g = lua.globals()
@@ -233,7 +254,7 @@ def test_classic_enchanting_scan_and_empty_state(world, member):  # noqa: F811
     """)
     login(lua)
     g.SlashCmdList.WOWFOREVERGUILDE("metiers")
-    assert "Compléter depuis le site" in g.WoWForeverGuildeWorkshop.empty.text
+    assert "Récupérer" in g.WoWForeverGuildeWorkshop.empty.text
     g._FIRE("CRAFT_SHOW")
     g._ADVANCE(2)
     recipe = Recipe.objects.create(

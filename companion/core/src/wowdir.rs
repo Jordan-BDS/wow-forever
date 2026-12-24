@@ -132,10 +132,15 @@ pub fn account_files(game_dir: &Path) -> Vec<(String, PathBuf)> {
 /// Le jeu tourne-t-il depuis ce dossier ? Un processus dont l'exécutable est dans le dossier du jeu (le client,
 /// quel que soit son nom). Tant qu'il tourne, écrire `SavedVariables` ne sert à rien : il l'écraserait.
 pub fn game_running(game_dir: &Path) -> bool {
-    use sysinfo::{ProcessesToUpdate, System};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let prefix = game_dir.to_string_lossy().to_lowercase();
     let mut system = System::new();
-    system.refresh_processes(ProcessesToUpdate::All, true);
+    // L’aperçu n’a besoin que du chemin, sans rafraîchir les statistiques de chaque processus.
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+    );
     system.processes().values().any(|process| {
         process
             .exe()

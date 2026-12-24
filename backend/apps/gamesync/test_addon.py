@@ -96,9 +96,12 @@ class TestLoading:
             ["identity", "gear", "talents", "professions", "reputation", "attunements", "lockouts", "pvp", "pve", "kills", "gathering", "quests", "deaths", "levels", "trades", "positions", "wanted", "bounties", "mapui", "nameplates", "workshop"]
         )  # fmt: skip
         assert lua.globals().SlashCmdList.WOWFOREVERGUILDE is not None
-        # Icône de la guilde (portrait de Samwise, « Temp ») sur les fenêtres et dans la liste des addons.
-        assert (ADDON_DIR / "Samwise.blp").read_bytes()[:4] == b"BLP2"
-        assert "## IconTexture: Interface\\AddOns\\WoWForeverGuilde\\Samwise" in (
+        # Le même tabard transparent sur la minicarte, les fenêtres et la liste des addons.
+        tabard = (ADDON_DIR / "Tabard.tga").read_bytes()
+        assert tabard[2] == 2 and tabard[12:18] == bytes((64, 0, 64, 0, 32, 8))
+        assert len(tabard) == 18 + 64 * 64 * 4
+        assert {0, 255}.issubset(tabard[21::4])
+        assert "## IconTexture: Interface\\AddOns\\WoWForeverGuilde\\Tabard" in (
             ADDON_DIR / "WoWForeverGuilde.toc"
         ).read_text(encoding="utf-8")
         login(lua)
@@ -106,6 +109,7 @@ class TestLoading:
         window = lua.globals().WoWForeverGuildeFrame
         assert (window.width, window.height) == (700, 512)
         assert window.banner.texture == "Interface\\AddOns\\WoWForeverGuilde\\Feralas"
+        assert window.crest.texture == "Interface\\AddOns\\WoWForeverGuilde\\Tabard"
         atlas = (ADDON_DIR / "Feralas.tga").read_bytes()
         assert atlas[12:18] == bytes((0, 4, 64, 0, 32, 8)) and len(atlas) == 18 + 1024 * 64 * 4
 
@@ -884,7 +888,7 @@ class TestSession:
         button = g.WoWForeverGuildeMinimapButton
         settings = g.WoWForeverGuildeDB.settings
         assert button.shown is True and settings.minimapButton is True
-        assert button.icon.texture == "Interface\\AddOns\\WoWForeverGuilde\\Samwise"
+        assert button.icon.texture == "Interface\\AddOns\\WoWForeverGuilde\\Tabard"
         # Posé à 215° par défaut, au bord de la minimap (rayon 76).
         x, y = button.point[4], button.point[5]
         assert (button.point[1], round(x), round(y)) == ("CENTER", -62, -44)
@@ -2479,7 +2483,8 @@ _NS.MapUI.UsePins(lib)
         lua, g = session(1, 60)
         receive(lua, JAINA + "\t\t9.9.9")
         missing = [m for m in list(g._CHAT.values()) if "toujours pas sur ce PC" in m]
-        assert len(missing) == 1 and "9.9.9" in missing[0] and "Vérifier les mises à jour" in missing[0]
+        assert len(missing) == 1 and "9.9.9" in missing[0]
+        assert "Réglages" in missing[0] and "Vérifier" in missing[0]
         g._ADVANCE(10 * 60)
         assert popup(g) is None
         # Un quart d'heure après, le compagnon a pu arriver : une seconde proposition, la dernière.

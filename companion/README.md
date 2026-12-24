@@ -24,6 +24,28 @@ les prix de ce jour ont changé (un second scan le même jour). Qui a les deux a
 (`POST /api/sync/auctions/reports/` : envoyé, rien de nouveau, base illisible et pourquoi, aucun fichier),
 seulement quand le constat change ; le GM les lit sur la page `/tests` du site.
 
+## Utiliser le compagnon
+
+Au premier lancement, choisis le dossier `_forever_`, puis ouvre **Profil › Compagnon** sur le site pour
+obtenir le code de liaison. Si tu utilises déjà le compagnon, ta liaison et tes réglages sont conservés.
+
+- **Aperçu** distingue le dernier contrôle des fichiers du dernier envoi reçu par le site. Après un
+  `/reload` ou une déconnexion, le compagnon vérifie automatiquement tes exports. **Envoyer au site**
+  relance ce contrôle et l’envoi des nouveaux scans de prix.
+- **Site → Jeu** indique le nombre de recettes et la date du catalogue installé. Pour le récupérer,
+  quitte complètement WoW, choisis **Récupérer** et confirme. La récupération se fait aussi au démarrage
+  du compagnon si le jeu est fermé. Relance WoW et tape `/mf metiers` pour consulter les recettes.
+- **Journal** conserve sur ce PC jusqu’à 80 événements. Déplie une ligne pour connaître le résultat par
+  compte et par personnage. Les contrôles identiques successifs sont regroupés. Changer de dossier de
+  jeu ou dissocier l’appareil efface cet historique.
+- **Réglages** permet de choisir le dossier du jeu, gérer le démarrage automatique et les notifications,
+  vérifier les mises à jour, réinstaller l’addon ou dissocier cet appareil.
+
+Fermer la fenêtre laisse le compagnon actif. Sur l’icône près de l’horloge, un point bleu indique une
+opération en cours et un point orange signale un problème. Quand la fenêtre est en arrière-plan, seules
+les alertes demandant une intervention déclenchent une notification. Utilise **Quitter** dans le menu de
+l’icône pour arrêter le compagnon.
+
 ## Développer
 
 Prérequis : Rust (rustup), Node 20, et sous Linux les bibliothèques Tauri
@@ -37,8 +59,8 @@ cd companion/app && npm install && npm run tauri dev   # l'application, pointée
 ## Emblème du tabard
 
 Le dessin de référence est dans `app/src-tauri/icons/source.svg`. Après une modification, lancer
-`npm run icons` depuis `companion/app` pour régénérer les icônes du compagnon et celles du site.
-Les deux applications utilisent le même dessin dans leur en-tête.
+`npm run icons` depuis `companion/app` pour régénérer les icônes du compagnon, du site et le fichier
+`Tabard.tga` de l'addon. Le jeu utilise ce dernier dans les fenêtres, la minicarte et la liste des addons.
 
 ## Publier
 

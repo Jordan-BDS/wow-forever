@@ -44,9 +44,10 @@ transporte le code jusqu'au site.
   nom (`C_Spell.GetSpellName` ou `GetSpellInfo`, exact ou approché), et la fin de canalisation rouvre 10 s pour le
   butin ; `/mf api` montre le dernier sort lu et ce qu'il est devenu, `/mf trace` les butins comptés ou refusés.
 - `Data.lua` : tables de référence à tenir à jour (quêtes d'accès, derniers boss, sorts de récolte).
-- `Samwise.blp` : icône de la guilde (portrait de Samwise Didier, l'ancienne icône « Temp » des clients Classic),
-  sur la minicarte et dans la liste des addons (`## IconTexture`).
-- `Feralas.tga` regroupe le paysage avec le blason (700 × 64) et vingt pictogrammes (deux rangées de dix
+- `Tabard.tga` est l’emblème des fenêtres, de la minicarte et de la liste des addons (`## IconTexture`).
+  La commande `npm run icons` dans `companion/app` l’exporte à partir du dessin commun. Redémarrer le jeu
+  pour que le client découvre le nouveau fichier.
+- `Feralas.tga` regroupe le paysage (dont on ignore les 64 premiers pixels) et vingt pictogrammes (deux rangées de dix
   cases de 32 × 32 à partir de x = 704). Texture TGA 32 bits non compressée de 1024 × 64. Après une mise à jour
   à chaud depuis une version antérieure à 0.8.0, le décor attend le prochain lancement du client.
 - `Phrases.lua` : gabarits des popups (avis de décès, victoires honorables, primes encaissées), leur tirage (le

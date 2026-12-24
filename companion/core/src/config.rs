@@ -20,6 +20,9 @@ pub struct Config {
     pub token: Option<String>,
     pub display_name: Option<String>,
     pub autostart: bool,
+    pub notifications: bool,
+    #[serde(default, deserialize_with = "load_activity")]
+    pub activity: crate::activity::Activity,
     /// Empreinte du dernier code envoyé, par compte WoW.
     pub last_fingerprints: std::collections::BTreeMap<String, String>,
     /// Horodatage du dernier scan de l'hôtel des ventes envoyé, par hôtel.
@@ -27,6 +30,14 @@ pub struct Config {
     /// Dernière mise à jour du compagnon lancée (l'installateur est parti). Encore là au lancement suivant
     /// avec une version différente de celle qui tourne : l'installation a échoué.
     pub update_attempt: Option<UpdateAttempt>,
+}
+
+// Un type d’événement inconnu (retour à une version antérieure) ne doit pas délier l’appareil.
+fn load_activity<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<crate::activity::Activity, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -45,6 +56,8 @@ impl Default for Config {
             token: None,
             display_name: None,
             autostart: true,
+            notifications: true,
+            activity: Default::default(),
             last_fingerprints: Default::default(),
             last_auction_scans: Default::default(),
             update_attempt: None,
@@ -67,6 +80,12 @@ pub fn default_dir() -> Result<PathBuf> {
 }
 
 impl Config {
+    pub fn clear_activity(&mut self) {
+        self.last_fingerprints.clear();
+        self.last_auction_scans.clear();
+        self.activity = Default::default();
+    }
+
     pub fn path_in(dir: &Path) -> PathBuf {
         dir.join("config.json")
     }
@@ -106,6 +125,20 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrades_preserve_the_pairing_even_when_history_is_incompatible() {
+        for data in [
+            r#"{"token":"device","autostart":false}"#,
+            r#"{"token":"device","autostart":false,"activity":{"entries":[{"at":1,"data":{"kind":"future"}}]}}"#,
+        ] {
+            let config: Config = serde_json::from_str(data).unwrap();
+            assert!(config.is_paired());
+            assert!(!config.autostart);
+            assert!(config.notifications);
+            assert!(config.activity.entries.is_empty());
+        }
+    }
 
     #[test]
     fn round_trip_and_defaults() {

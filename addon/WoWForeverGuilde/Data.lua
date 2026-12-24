@@ -159,9 +159,8 @@ ns.Data.ALERT_TTL = 120 -- s d'anneau rouge et de mention « attaqué » après 
 ns.Data.ROSTER_REFRESH = 2 -- s de regroupement des rafraîchissements de la liste
 
 -- Bornes.
--- Icône de la guilde : le portrait de Samwise Didier, l'icône bouche-trou « Temp » des clients Classic (celle de
--- Forever est le logo WoW), embarquée dans l'addon (Samwise.blp, 64×64).
-ns.Data.ICON = "Interface\\AddOns\\WoWForeverGuilde\\Samwise"
+-- Même tabard que le site et le compagnon (Tabard.tga, 64 × 64).
+ns.Data.ICON = "Interface\\AddOns\\WoWForeverGuilde\\Tabard"
 ns.Data.JOURNAL_DAYS = 60
 ns.Data.MAX_EVENTS = 500
 ns.Data.MAX_ERRORS = 50

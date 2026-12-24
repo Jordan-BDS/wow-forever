@@ -3,14 +3,14 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::api::SiteClient;
 use crate::config::Config;
 use crate::error::CoreError;
 use crate::savedvars::{find_saved_variables, fingerprint, read_export};
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SyncOutcome {
     /// Rien à envoyer : fichier absent, pas de code, ou code identique au dernier envoi.
@@ -21,6 +21,7 @@ pub enum SyncOutcome {
         account: String,
         summary: String,
         characters: Vec<String>,
+        attention: bool,
     },
     Duplicate {
         account: String,
@@ -61,12 +62,26 @@ pub fn sync_once(game_dir: &Path, config: &mut Config, client: &SiteClient) -> V
                 let characters = batch
                     .snapshots
                     .iter()
-                    .map(|s| format!("{} : {}", s.full_name, s.status))
+                    .map(|s| {
+                        let status = match s.status.as_str() {
+                            "applied" => "mis à jour",
+                            "created" => "créé",
+                            "pending" => "à rattacher",
+                            "refused" => "refusé",
+                            "ignored" => "ignoré",
+                            "stale" => "déjà à jour",
+                            other => other,
+                        };
+                        format!("{} ({status})", s.full_name)
+                    })
                     .collect();
                 outcomes.push(SyncOutcome::Sent {
                     account,
                     summary: batch.summary.describe(),
                     characters,
+                    attention: batch.summary.refused > 0
+                        || batch.summary.craft_errors > 0
+                        || batch.summary.pending > 0,
                 });
             }
             Err(CoreError::Duplicate) => {
@@ -82,8 +97,14 @@ pub fn sync_once(game_dir: &Path, config: &mut Config, client: &SiteClient) -> V
     outcomes
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Catalogue {
+    pub at: u64,
+    pub recipes: usize,
+}
+
 /// Le sens inverse : le site complète l'addon de ce PC (voir `seed`).
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PullOutcome {
     /// Le jeu tourne : le fichier serait écrasé à la déconnexion, on réessaiera au prochain lancement.
@@ -95,6 +116,7 @@ pub enum PullOutcome {
     Completed {
         accounts: Vec<String>,
         characters: usize,
+        catalogue: Option<Catalogue>,
         /// Fichiers créés (PC neuf, jamais connecté avec l'addon).
         created: Vec<String>,
     },
@@ -150,6 +172,10 @@ pub fn pull_with(
     let mut created = Vec::new();
     let mut characters = 0;
     for (account, path) in files {
+        // Le téléchargement peut durer assez longtemps pour qu'on ait relancé WoW.
+        if running(game_dir) {
+            return PullOutcome::GameRunning;
+        }
         match crate::seed::complete_file(&path, &state, now) {
             Ok(done) => {
                 characters = done.characters;
@@ -168,6 +194,12 @@ pub fn pull_with(
     PullOutcome::Completed {
         accounts,
         characters,
+        catalogue: state.workshop.as_ref().and_then(|book| {
+            Some(Catalogue {
+                at: book.get("at")?.as_u64()?,
+                recipes: book.get("recipes")?.as_array()?.len(),
+            })
+        }),
         created,
     }
 }
@@ -188,6 +220,43 @@ mod tests {
         })
     }
 
+    #[test]
+    fn pull_reports_a_real_catalogue_and_rechecks_before_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let account = tmp.path().join("WTF/Account/WOW1/SavedVariables");
+        std::fs::create_dir_all(&account).unwrap();
+        let server = MockServer::start();
+        let mut data = state_json();
+        data["workshop"] = serde_json::json!({"at":1700000000,"recipes":[{"id":3},{"id":4}]});
+        let _state = server.mock(|when, then| {
+            when.method(GET).path("/api/sync/state/");
+            then.status(200).json_body(data.clone());
+        });
+        let client = SiteClient::new(&server.base_url(), Some("tok".into()));
+        let config = Config {
+            token: Some("tok".into()),
+            ..Config::default()
+        };
+        let started = std::cell::Cell::new(false);
+        assert_eq!(
+            pull_with(tmp.path(), &config, &client, |_| started.replace(true)),
+            PullOutcome::GameRunning
+        );
+        let path = account.join("WoWForeverGuilde.lua");
+        assert!(!path.exists());
+        let outcome = pull_with(tmp.path(), &config, &client, |_| false);
+        let PullOutcome::Completed { catalogue, .. } = outcome else {
+            panic!()
+        };
+        assert_eq!(
+            catalogue,
+            Some(Catalogue {
+                at: 1700000000,
+                recipes: 2
+            })
+        );
+        assert_eq!(catalogue, crate::seed::read_catalogue(&path));
+    }
     #[test]
     fn pull_completes_every_account_unless_the_game_runs() {
         let tmp = tempfile::tempdir().unwrap();
@@ -218,6 +287,7 @@ mod tests {
             PullOutcome::Completed {
                 accounts: vec!["WOW1".into(), "WOW2".into()],
                 characters: 1,
+                catalogue: None,
                 created: vec!["WOW2".into()],
             }
         );
@@ -247,8 +317,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join("WTF/Account/WOW1")).unwrap();
         let client = SiteClient::new("http://127.0.0.1:9", Some("tok".into()));
-        let mut config = Config::default();
-        config.token = Some("tok".into());
+        let config = Config {
+            token: Some("tok".into()),
+            ..Config::default()
+        };
         assert!(matches!(
             pull_with(tmp.path(), &config, &client, |_| false),
             PullOutcome::Failed { .. }
@@ -286,7 +358,8 @@ mod tests {
             vec![SyncOutcome::Sent {
                 account: "WOW1".into(),
                 summary: "1 créé".into(),
-                characters: vec!["Thrall Fils-de-Durotan : created".into()],
+                attention: false,
+                characters: vec!["Thrall Fils-de-Durotan (créé)".into()],
             }]
         );
         assert_eq!(

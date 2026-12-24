@@ -120,6 +120,7 @@ mod tests {
             "{version}"
         );
         assert!(ADDON.get_file("Core.lua").is_some());
+        assert!(ADDON.get_file("Tabard.tga").is_some());
         assert!(ADDON.get_file("Workshop.lua").is_some());
         assert!(ADDON.get_file("WorkshopUI.lua").is_some());
         assert!(ADDON.get_file("Collectors/Deaths.lua").is_some());

@@ -6,13 +6,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod status;
+
+use companion_core::activity::{Activity, Event};
 use companion_core::api::SiteClient;
-use companion_core::auctions::{self, AuctionOutcome};
+use companion_core::auctions;
 use companion_core::config::{default_dir, Config, UpdateAttempt};
-use companion_core::sync::{pull_once, sync_once, PullOutcome, SyncOutcome};
+use companion_core::sync::{pull_once, sync_once, Catalogue, PullOutcome};
 use companion_core::{addon, savedvars, wowdir};
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
+use status::{publish, Indicator};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -20,11 +24,38 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct Inner {
     config_dir: PathBuf,
     config: Config,
-    last_sync: Option<Vec<SyncOutcome>>,
-    last_sync_at: Option<u64>,
-    last_pull: Option<PullOutcome>,
-    last_pull_at: Option<u64>,
-    last_auctions: Option<Vec<AuctionOutcome>>,
+    indicator: Indicator,
+    warned: Option<&'static str>,
+    transfer: Option<&'static str>,
+    scanning: bool,
+    updating: Option<String>,
+    update_error: Option<String>,
+    addon_error: Option<String>,
+    watch_error: Option<String>,
+    storage_error: Option<String>,
+    catalogue: Option<Catalogue>,
+}
+
+impl Inner {
+    fn stuck_version(&self) -> Option<String> {
+        self.config
+            .update_attempt
+            .as_ref()
+            .filter(|a| a.version != env!("CARGO_PKG_VERSION"))
+            .map(|a| a.version.clone())
+    }
+
+    fn record(&mut self, event: Event) {
+        self.config.activity.record(now_secs(), event);
+        self.storage_error = save(self).err();
+    }
+
+    fn reset_activity(&mut self) {
+        self.config.clear_activity();
+        self.catalogue = None;
+        self.storage_error = None;
+        *LAST_AUCTION_REPORTS.lock().unwrap() = None;
+    }
 }
 
 type Shared = Arc<Mutex<Inner>>;
@@ -41,13 +72,16 @@ struct AppState {
     autostart: bool,
     accounts: Vec<String>,
     installed_addon_version: Option<String>,
-    last_sync: Option<Vec<SyncOutcome>>,
-    last_sync_at: Option<u64>,
-    /// Complétion de l'addon depuis le site (sens site → fichier), faite au lancement, jeu fermé.
-    last_pull: Option<PullOutcome>,
-    last_pull_at: Option<u64>,
-    /// Envoi des scans de l'hôtel des ventes : vide ou absent chez qui n'envoie rien.
-    last_auctions: Option<Vec<AuctionOutcome>>,
+    notifications: bool,
+    activity: Activity,
+    transfer: Option<&'static str>,
+    scanning: bool,
+    updating: Option<String>,
+    update_error: Option<String>,
+    addon_error: Option<String>,
+    watch_error: Option<String>,
+    storage_error: Option<String>,
+    catalogue: Option<Catalogue>,
     candidates: Vec<String>,
     /// Dossier d'un autre client que Forever (Retail, Classic…) : le site refusera ses exports.
     game_dir_warning: Option<String>,
@@ -92,16 +126,17 @@ fn snapshot(inner: &Inner) -> AppState {
                 "Ce dossier est celui du client {client}, pas de WoW Forever : le site refusera les personnages qui en viennent. Choisis le dossier _forever_ pour la guilde."
             )
         }),
-        update_stuck: config
-            .update_attempt
-            .as_ref()
-            .filter(|a| a.version != env!("CARGO_PKG_VERSION"))
-            .map(|a| a.version.clone()),
-        last_sync: inner.last_sync.clone(),
-        last_sync_at: inner.last_sync_at,
-        last_pull: inner.last_pull.clone(),
-        last_pull_at: inner.last_pull_at,
-        last_auctions: inner.last_auctions.clone(),
+        update_stuck: inner.stuck_version(),
+        notifications: config.notifications,
+        activity: config.activity.clone(),
+        transfer: inner.transfer,
+        scanning: inner.scanning,
+        updating: inner.updating.clone(),
+        addon_error: inner.addon_error.clone(),
+        update_error: inner.update_error.clone(),
+        watch_error: inner.watch_error.clone(),
+        storage_error: inner.storage_error.clone(),
+        catalogue: inner.catalogue.clone(),
         candidates: if game_dir.is_none() {
             wowdir::candidates()
                 .iter()
@@ -124,31 +159,45 @@ fn save(inner: &Inner) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn run_sync(app: &AppHandle, shared: &Shared) -> Vec<SyncOutcome> {
+/// Un seul transfert de personnages à la fois. Un /reload pendant un transfert repasse ensuite.
+static TRANSFER: Mutex<()> = Mutex::new(());
+static AUCTION_SCAN: Mutex<()> = Mutex::new(());
+
+fn run_transfer(app: &AppHandle, shared: &Shared, pull: bool) {
+    let _guard = TRANSFER.lock().unwrap();
     let (game_dir, mut config) = {
-        let inner = shared.lock().unwrap();
-        (inner.config.game_dir.clone(), inner.config.clone())
+        let mut inner = shared.lock().unwrap();
+        let Some(dir) = inner.config.game_dir.clone() else {
+            return;
+        };
+        if !inner.config.is_paired() {
+            return;
+        }
+        inner.transfer = Some("sync");
+        (dir, inner.config.clone())
     };
-    let Some(game_dir) = game_dir else {
-        return vec![];
-    };
-    if !config.is_paired() {
-        return vec![];
-    }
+    publish(app, shared);
     let client = client_for(&config);
     let outcomes = sync_once(&game_dir, &mut config, &client);
     {
         let mut inner = shared.lock().unwrap();
         inner.config.last_fingerprints = config.last_fingerprints;
-        inner.last_sync = Some(outcomes.clone());
-        inner.last_sync_at = Some(now_secs());
-        let _ = save(&inner);
+        inner.record(Event::Sync(outcomes));
+        inner.transfer = pull.then_some("pull");
     }
-    let _ = app.emit("sync-result", &outcomes);
+    publish(app, shared);
+    if pull {
+        run_pull(app, shared);
+    }
     check_update_soon(app);
     let (app, shared) = (app.clone(), shared.clone());
     std::thread::spawn(move || run_auctions(&app, &shared));
-    outcomes
+}
+
+fn idle() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    TRANSFER
+        .try_lock()
+        .map_err(|_| "Attends la fin du transfert en cours.".to_string())
 }
 
 /// Les derniers constats dits au site : les mêmes ne sont pas redits à chaque passage.
@@ -160,12 +209,11 @@ fn send_auction_reports(client: &SiteClient, reports: Vec<auctions::ScanReport>)
     if reports.is_empty() {
         return;
     }
-    let mut last = LAST_AUCTION_REPORTS.lock().unwrap();
-    if last.as_ref() == Some(&reports) {
+    if LAST_AUCTION_REPORTS.lock().unwrap().as_ref() == Some(&reports) {
         return;
     }
     match client.report_auctions(&reports) {
-        Ok(()) => *last = Some(reports),
+        Ok(()) => *LAST_AUCTION_REPORTS.lock().unwrap() = Some(reports),
         Err(e) => log::warn!("hôtel des ventes : constat non envoyé ({e})"),
     }
 }
@@ -173,44 +221,60 @@ fn send_auction_reports(client: &SiteClient, reports: Vec<auctions::ScanReport>)
 /// Après l'envoi des personnages : les scans de l'hôtel des ventes, pour qui en a le droit sur le site. À part
 /// et en arrière-plan, pour qu'un échec ou une lenteur ici ne touche jamais à la synchronisation des personnages.
 fn run_auctions(app: &AppHandle, shared: &Shared) {
+    let _guard = AUCTION_SCAN.lock().unwrap();
     let (game_dir, mut config) = {
-        let inner = shared.lock().unwrap();
-        (inner.config.game_dir.clone(), inner.config.clone())
+        let mut inner = shared.lock().unwrap();
+        let Some(dir) = inner.config.game_dir.clone() else {
+            return;
+        };
+        if !inner.config.is_paired() {
+            return;
+        }
+        inner.scanning = true;
+        (dir, inner.config.clone())
     };
-    let Some(game_dir) = game_dir else { return };
+    publish(app, shared);
     let client = client_for(&config);
     let (outcomes, reports) = auctions::upload_with_reports(&game_dir, &mut config, &client);
     send_auction_reports(&client, reports);
-    if outcomes.is_empty() {
-        return;
-    }
-    log::info!("hôtel des ventes : {outcomes:?}");
     {
         let mut inner = shared.lock().unwrap();
-        inner.config.last_auction_scans = config.last_auction_scans;
-        inner.last_auctions = Some(outcomes.clone());
-        let _ = save(&inner);
+        inner.scanning = false;
+        // Un ancien scan peut se terminer après un changement de compte ou de dossier.
+        if inner.config.token == config.token
+            && inner.config.game_dir == config.game_dir
+            && inner.config.site_url == config.site_url
+        {
+            if !outcomes.is_empty() {
+                inner.config.last_auction_scans = config.last_auction_scans;
+                inner.record(Event::Auctions(outcomes));
+            }
+        } else {
+            *LAST_AUCTION_REPORTS.lock().unwrap() = None;
+        }
     }
-    let _ = app.emit("auction-result", &outcomes);
+    publish(app, shared);
 }
 
-/// Sens inverse : l'état du site complète le fichier de l'addon (jeu fermé). Après `run_sync`, pour que ce
-/// PC ait d'abord envoyé ce qu'il avait.
-fn run_pull(app: &AppHandle, shared: &Shared) -> Option<PullOutcome> {
-    let (game_dir, config) = {
-        let inner = shared.lock().unwrap();
-        (inner.config.game_dir.clone(), inner.config.clone())
+fn run_pull(app: &AppHandle, shared: &Shared) {
+    let config = shared.lock().unwrap().config.clone();
+    let Some(game_dir) = config.game_dir.as_deref() else {
+        return;
     };
-    let game_dir = game_dir?;
-    let outcome = pull_once(&game_dir, &config, &client_for(&config));
-    log::info!("complétion depuis le site : {outcome:?}");
+    let outcome = pull_once(game_dir, &config, &client_for(&config));
     {
         let mut inner = shared.lock().unwrap();
-        inner.last_pull = Some(outcome.clone());
-        inner.last_pull_at = Some(now_secs());
+        if let PullOutcome::Completed {
+            catalogue: Some(book),
+            ..
+        } = &outcome
+        {
+            inner.catalogue = Some(book.clone());
+        }
+        inner.record(Event::Pull(outcome));
+        inner.transfer = None;
     }
-    let _ = app.emit("pull-result", &outcome);
-    Some(outcome)
+    publish(app, shared);
 }
 
 // --- commandes -------------------------------------------------------------------------------------
@@ -222,28 +286,38 @@ fn get_state(shared: State<Shared>) -> AppState {
 
 #[tauri::command]
 fn set_game_dir(app: AppHandle, shared: State<Shared>, path: String) -> Result<AppState, String> {
+    let _guard = idle()?;
     let mut inner = shared.lock().unwrap();
-    if path.is_empty() {
-        inner.config.game_dir = None;
-    } else {
-        log::info!("dossier choisi : {path}");
-        let dir = wowdir::normalize(Path::new(&path)).ok_or_else(|| {
-            format!("« {path} » ne ressemble pas à une installation de World of Warcraft (ni ce dossier, ni _forever_ dedans).")
-        })?;
-        addon::install(&wowdir::addons_dir(&dir), false)
-            .map_err(|e| format!("Installation de l'addon : {e}"))?;
-        inner.config.game_dir = Some(dir);
+    let dir = wowdir::normalize(Path::new(&path)).ok_or_else(|| {
+        format!("« {path} » ne ressemble pas à une installation de World of Warcraft. Choisis le dossier _forever_.")
+    })?;
+    let installed = addon::install(&wowdir::addons_dir(&dir), false)
+        .map_err(|e| format!("Installation de l’addon impossible. {e}"))?;
+    let changed = inner.config.game_dir.as_ref() != Some(&dir);
+    if changed {
+        inner.reset_activity();
     }
+    inner.addon_error = None;
+    inner.config.game_dir = Some(dir);
+    if !matches!(installed, addon::InstallOutcome::UpToDate { .. }) {
+        inner.record(Event::Addon(addon::embedded_version()));
+    }
+    let sync = changed && inner.config.is_paired();
     save(&inner)?;
     drop(inner);
     restart_watcher(&app, shared.inner().clone());
+    publish(&app, &shared);
+    if sync {
+        let shared = shared.inner().clone();
+        std::thread::spawn(move || run_transfer(&app, &shared, true));
+    }
     Ok(snapshot(&shared.lock().unwrap()))
 }
 
 #[tauri::command]
-fn pair(
+async fn pair(
     app: AppHandle,
-    shared: State<Shared>,
+    shared: State<'_, Shared>,
     code: String,
     device_name: String,
 ) -> Result<AppState, String> {
@@ -258,71 +332,93 @@ fn pair(
             },
         )
     };
-    let response = SiteClient::new(&site_url, None)
-        .pair(&code, &name)
-        .map_err(|e| e.to_string())?;
+    let device_name = name.clone();
+    let pairing_site = site_url.clone();
+    let response = tauri::async_runtime::spawn_blocking(move || {
+        SiteClient::new(&pairing_site, None).pair(&code, &device_name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
     {
+        let _guard = idle()?;
         let mut inner = shared.lock().unwrap();
+        if inner.config.site_url != site_url || inner.config.is_paired() {
+            return Err("La connexion au site a changé. Vérifie le compte lié.".into());
+        }
+        inner.reset_activity();
         inner.config.token = Some(response.token);
         inner.config.display_name = Some(response.display_name);
         inner.config.device_name = name;
-        inner.config.last_fingerprints.clear();
-        inner.config.last_auction_scans.clear();
         save(&inner)?;
     }
     let shared_clone = shared.inner().clone();
     std::thread::spawn(move || {
-        let _ = run_sync(&app, &shared_clone);
+        run_transfer(&app, &shared_clone, true);
     });
     Ok(snapshot(&shared.lock().unwrap()))
 }
 
 #[tauri::command]
-fn unpair(shared: State<Shared>) -> Result<AppState, String> {
+fn unpair(app: AppHandle, shared: State<Shared>) -> Result<AppState, String> {
+    let _guard = idle()?;
     let mut inner = shared.lock().unwrap();
     inner.config.token = None;
     inner.config.display_name = None;
-    inner.config.last_fingerprints.clear();
-    inner.config.last_auction_scans.clear();
-    inner.last_auctions = None;
+    inner.reset_activity();
     save(&inner)?;
-    Ok(snapshot(&inner))
+    let state = snapshot(&inner);
+    drop(inner);
+    publish(&app, &shared);
+    Ok(state)
 }
 
 #[tauri::command]
-fn sync_now(app: AppHandle, shared: State<Shared>) -> Vec<SyncOutcome> {
-    run_sync(&app, shared.inner())
-}
-
-/// Bouton « Compléter depuis le site » : envoie d'abord ce qui attend, puis recopie l'état du site.
-#[tauri::command]
-fn pull_now(app: AppHandle, shared: State<Shared>) -> Option<PullOutcome> {
-    let _ = run_sync(&app, shared.inner());
-    run_pull(&app, shared.inner())
+async fn game_running(shared: State<'_, Shared>) -> Result<bool, String> {
+    let dir = shared.lock().unwrap().config.game_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || dir.is_some_and(|d| wowdir::game_running(&d)))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn install_addon(shared: State<Shared>) -> Result<String, String> {
-    let inner = shared.lock().unwrap();
+async fn transfer_now(app: AppHandle, shared: State<'_, Shared>, pull: bool) -> Result<(), String> {
+    let shared = shared.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || run_transfer(&app, &shared, pull))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn install_addon(app: AppHandle, shared: State<Shared>) -> Result<String, String> {
+    let _guard = idle()?;
+    let mut inner = shared.lock().unwrap();
     let game_dir = inner
         .config
         .game_dir
         .clone()
         .ok_or("Choisis d'abord le dossier du jeu.")?;
-    match addon::install(&wowdir::addons_dir(&game_dir), true).map_err(|e| e.to_string())? {
-        addon::InstallOutcome::Installed { version } => Ok(format!(
-            "Addon {version} installé. Reconnecte-toi ou fais /reload."
-        )),
-        addon::InstallOutcome::Updated { to, .. } => Ok(format!(
-            "Addon mis à jour en {to}. Reconnecte-toi ou fais /reload."
-        )),
-        addon::InstallOutcome::UpToDate { version } => Ok(format!("Addon {version} réinstallé.")),
+    let result = addon::install(&wowdir::addons_dir(&game_dir), true)
+        .map(|_| {
+            format!(
+                "Addon {} installé. Relance WoW pour charger tous les fichiers.",
+                addon::embedded_version()
+            )
+        })
+        .map_err(|e| e.to_string());
+    inner.addon_error = result.as_ref().err().cloned();
+    if result.is_ok() {
+        inner.record(Event::Addon(addon::embedded_version()));
     }
+    drop(inner);
+    publish(&app, &shared);
+    result
 }
 
 #[derive(Deserialize)]
 struct Settings {
     autostart: Option<bool>,
+    notifications: Option<bool>,
     site_url: Option<String>,
 }
 
@@ -333,16 +429,30 @@ fn set_settings(
     settings: Settings,
 ) -> Result<AppState, String> {
     let mut inner = shared.lock().unwrap();
+    if let Some(on) = settings.notifications {
+        inner.config.notifications = on;
+    }
     if let Some(on) = settings.autostart {
+        apply_autostart(&app, on)?;
         inner.config.autostart = on;
-        apply_autostart(&app, on);
     }
     if let Some(url) = settings.site_url {
         let url = url.trim().trim_end_matches('/').to_string();
+        if inner.config.is_paired() {
+            return Err("Dissocie ce PC avant de changer de site.".into());
+        }
+        let parsed = tauri::Url::parse(&url).map_err(|_| "Adresse du site invalide".to_string())?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.host_str().is_none()
+            || parsed.password().is_some()
+            || !parsed.username().is_empty()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err("Choisis une adresse de site HTTP ou HTTPS sans identifiants.".into());
+        }
         if url != inner.config.site_url {
-            // Un autre site n'a pas reçu les scans de l'hôtel des ventes déjà envoyés à celui-ci.
-            inner.config.last_auction_scans.clear();
-            inner.last_auctions = None;
+            inner.reset_activity();
         }
         inner.config.site_url = url;
     }
@@ -356,14 +466,15 @@ fn open_site(shared: State<Shared>, path: String) -> Result<(), String> {
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-fn apply_autostart(app: &AppHandle, on: bool) {
+fn apply_autostart(app: &AppHandle, on: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
-    let _ = if on {
+    if on {
         manager.enable()
     } else {
         manager.disable()
-    };
+    }
+    .map_err(|e| e.to_string())
 }
 
 // --- surveillance du fichier et du journal de chat ----------------------------------------------------
@@ -380,6 +491,7 @@ fn restart_watcher(app: &AppHandle, shared: Shared) {
     let _ = std::fs::create_dir_all(&accounts);
     let app_handle = app.clone();
     let debounce: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let events = shared.clone();
     let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let Ok(event) = event else { return };
         let concerns_addon = event.paths.iter().any(|p| {
@@ -404,7 +516,7 @@ fn restart_watcher(app: &AppHandle, shared: Shared) {
         }
         let app = app_handle.clone();
         let debounce = debounce.clone();
-        let shared = shared.clone();
+        let shared = events.clone();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_secs(2));
@@ -414,18 +526,15 @@ fn restart_watcher(app: &AppHandle, shared: Shared) {
                 }
             }
             *debounce.lock().unwrap() = None;
-            let _ = run_sync(&app, &shared);
+            run_transfer(&app, &shared, false);
         });
     });
-    match watcher {
-        Ok(mut w) => {
-            if let Err(e) = w.watch(&accounts, RecursiveMode::Recursive) {
-                log::warn!("surveillance impossible de {}: {e}", accounts.display());
-            }
-            *guard = Some(w);
-        }
-        Err(e) => log::warn!("surveillance impossible : {e}"),
-    }
+    let watcher = watcher.and_then(|mut w| {
+        w.watch(&accounts, RecursiveMode::Recursive)?;
+        Ok(w)
+    });
+    shared.lock().unwrap().watch_error = watcher.as_ref().err().map(|e| e.to_string());
+    *guard = watcher.ok();
 }
 
 // --- mise à jour -------------------------------------------------------------------------------------
@@ -490,16 +599,16 @@ async fn try_update(app: &AppHandle, forced: bool) -> Result<Option<String>, Str
                 "mise à jour {} déjà tentée sans succès, pas de nouvel essai automatique",
                 update.version
             );
-            let _ = app.emit("update-stuck", &update.version);
+            publish(app, &shared);
             return Ok(Some(update.version.clone()));
         }
     }
-    let _ = app.emit("update-available", &update.version);
+    shared.lock().unwrap().updating = Some(update.version.clone());
+    publish(app, &shared);
     let bytes = match update.download(|_, _| {}, || {}).await {
         Ok(bytes) => bytes,
         Err(e) => {
             log::warn!("téléchargement de la mise à jour impossible : {e}");
-            let _ = app.emit("update-failed", e.to_string());
             return Err(format!("mise à jour {} impossible : {e}", update.version));
         }
     };
@@ -519,24 +628,36 @@ async fn try_update(app: &AppHandle, forced: bool) -> Result<Option<String>, Str
         }
         Err(e) => {
             log::warn!("mise à jour impossible : {e}");
-            let _ = app.emit("update-failed", e.to_string());
             Err(format!("mise à jour {} impossible : {e}", update.version))
         }
     }
 }
 
-/// Au démarrage puis toutes les heures : les échecs (hors ligne, signature) sont journalisés et signalés à
-/// la fenêtre, le compagnon reste utilisable.
-async fn check_for_update(app: AppHandle) {
-    // Une seule vérification à la fois : deux téléchargements de la même mise à jour se marcheraient dessus.
+/// Une seule vérification, y compris si le bouton est cliqué pendant une tentative automatique.
+async fn update(app: AppHandle, forced: bool) -> Result<Option<String>, String> {
     if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
-        return;
+        return Err("Une vérification est déjà en cours.".into());
     }
     LAST_UPDATE_CHECK.store(now_secs(), Ordering::SeqCst);
-    if let Err(e) = try_update(&app, false).await {
-        log::warn!("{e}");
+    let result = try_update(&app, forced).await;
+    let shared = app.state::<Shared>();
+    {
+        let mut inner = shared.lock().unwrap();
+        // Une vérification réseau de fond sans réponse reste silencieuse.
+        if forced || inner.updating.is_some() || result.is_ok() {
+            inner.update_error = result.as_ref().err().cloned();
+        }
+        inner.updating = None;
     }
     UPDATE_BUSY.store(false, Ordering::SeqCst);
+    publish(&app, &shared);
+    result
+}
+
+async fn check_for_update(app: AppHandle) {
+    if let Err(e) = update(app, false).await {
+        log::warn!("{e}");
+    }
 }
 
 /// Vérification opportuniste, après une synchronisation : le jeu vient d'écrire ses fichiers (déconnexion ou
@@ -559,12 +680,43 @@ async fn update_loop(app: AppHandle) {
 /// Bouton « Vérifier les mises à jour » : réponse lisible, ou erreur si la vérification échoue.
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<String, String> {
-    match try_update(&app, true).await? {
+    match update(app, true).await? {
         None => Ok(format!("Compagnon {} à jour.", env!("CARGO_PKG_VERSION"))),
         Some(version) => Ok(format!(
             "Mise à jour {version} en cours, le compagnon va redémarrer."
         )),
     }
+}
+
+/// L'état déjà présent dans les sauvegardes est lisible même si le jeu est ouvert.
+fn prepare_installation(app: &AppHandle, shared: &Shared) {
+    let _guard = TRANSFER.lock().unwrap();
+    let (dir, paired) = {
+        let inner = shared.lock().unwrap();
+        (inner.config.game_dir.clone(), inner.config.is_paired())
+    };
+    let Some(dir) = dir else { return };
+    let result = addon::install(&wowdir::addons_dir(&dir), false);
+    let catalogue = if paired {
+        wowdir::account_files(&dir)
+            .into_iter()
+            .map(|(_, file)| companion_core::seed::read_catalogue(&file))
+            .collect::<Option<Vec<_>>>()
+            .and_then(|books| books.into_iter().min_by_key(|b| b.at))
+    } else {
+        None
+    };
+    {
+        let mut inner = shared.lock().unwrap();
+        inner.catalogue = catalogue;
+        inner.transfer = None;
+        match result {
+            Ok(addon::InstallOutcome::UpToDate { .. }) => {}
+            Ok(_) => inner.record(Event::Addon(addon::embedded_version())),
+            Err(e) => inner.addon_error = Some(e.to_string()),
+        }
+    }
+    publish(app, shared);
 }
 
 // --- démarrage ---------------------------------------------------------------------------------------
@@ -573,14 +725,20 @@ pub fn run() {
     env_logger::init();
     let config_dir = default_dir().expect("dossier de configuration");
     let config = Config::load_from(&config_dir).unwrap_or_default();
+    let preparing = config.game_dir.is_some() && config.is_paired();
     let shared: Shared = Arc::new(Mutex::new(Inner {
         config_dir,
         config,
-        last_sync: None,
-        last_sync_at: None,
-        last_pull: None,
-        last_pull_at: None,
-        last_auctions: None,
+        indicator: Indicator::Idle,
+        warned: None,
+        transfer: preparing.then_some("prepare"),
+        scanning: false,
+        updating: None,
+        update_error: None,
+        addon_error: None,
+        watch_error: None,
+        storage_error: None,
+        catalogue: None,
     }));
 
     tauri::Builder::default()
@@ -592,6 +750,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -605,8 +764,8 @@ pub fn run() {
             set_game_dir,
             pair,
             unpair,
-            sync_now,
-            pull_now,
+            game_running,
+            transfer_now,
             install_addon,
             check_update,
             set_settings,
@@ -617,12 +776,11 @@ pub fn run() {
             let handle = app.handle().clone();
             // Barre des tâches : ouvrir, synchroniser, quitter. Fermer la fenêtre la cache seulement.
             let open = MenuItem::with_id(app, "open", "Ouvrir", true, None::<&str>)?;
-            let sync =
-                MenuItem::with_id(app, "sync", "Synchroniser maintenant", true, None::<&str>)?;
+            let sync = MenuItem::with_id(app, "sync", "Envoyer au site", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &sync, &quit])?;
             let shared_tray = shared.clone();
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id(status::TRAY)
                 .icon(app.default_window_icon().cloned().expect("icône"))
                 .menu(&menu)
                 .tooltip("Manuel Feralas")
@@ -634,7 +792,9 @@ pub fn run() {
                         }
                     }
                     "sync" => {
-                        let _ = run_sync(app, &shared_tray);
+                        let app = app.clone();
+                        let shared = shared_tray.clone();
+                        std::thread::spawn(move || run_transfer(&app, &shared, false));
                     }
                     "quit" => app.exit(0),
                     _ => {}
@@ -650,7 +810,9 @@ pub fn run() {
                 });
             }
             let autostart = shared.lock().unwrap().config.autostart;
-            apply_autostart(&handle, autostart);
+            if let Err(e) = apply_autostart(&handle, autostart) {
+                log::warn!("Démarrage automatique indisponible : {e}");
+            }
             restart_watcher(&handle, shared.clone());
             // Mise à jour du compagnon lui-même (et donc de l'addon embarqué) en arrière-plan.
             tauri::async_runtime::spawn(check_for_update(handle.clone()));
@@ -661,26 +823,8 @@ pub fn run() {
             let boot = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(2));
-                if let Some(game_dir) = shared_boot.lock().unwrap().config.game_dir.clone() {
-                    // Un échec ici laisse l'ancien addon dans le jeu alors que le compagnon, lui, est à jour :
-                    // il doit se voir dans la fenêtre, pas seulement dans le journal.
-                    match addon::install(&wowdir::addons_dir(&game_dir), false) {
-                        Ok(outcome) => {
-                            log::info!("addon : {outcome:?}");
-                            // La fenêtre a lu la version installée avant cette copie : elle la relit.
-                            let _ = boot.emit("addon-installed", ());
-                        }
-                        Err(e) => {
-                            log::warn!("addon non copié : {e}");
-                            let _ = boot.emit(
-                                "update-failed",
-                                format!("l'addon n'a pas pu être copié dans le jeu ({e}). Bouton « Réinstaller l'addon »."),
-                            );
-                        }
-                    }
-                }
-                let _ = run_sync(&boot, &shared_boot);
-                let _ = run_pull(&boot, &shared_boot);
+                prepare_installation(&boot, &shared_boot);
+                run_transfer(&boot, &shared_boot, true);
             });
             Ok(())
         })

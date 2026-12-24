@@ -354,7 +354,13 @@ detail = function()
   for _, line in ipairs(d.lines) do line:Hide() end
   if not selected then
     d:Hide()
-    panel.hint:SetText(W.book and "Aucun résultat pour cette sélection." or "Catalogue à synchroniser.")
+    if not W.book then
+      panel.hint:SetText("Catalogue à récupérer, jeu fermé.")
+    elseif #W.book.recipes == 0 and (view == 1 or view == 3) then
+      panel.hint:SetText("Catalogue reçu sans recettes.")
+    else
+      panel.hint:SetText("Aucun résultat pour cette sélection.")
+    end
     return
   end
   d:Show()
@@ -405,8 +411,17 @@ render = function(locate)
   local found = false
   for index = first, first + 6 do if rows[index] and rows[index].key == selected then found = true end end
   if not found then selected = rows[first] and rows[first].key offset = 1 end
-  panel.empty:SetText(#rows == 0 and (ready and "Aucun résultat." or
-    "Catalogue indisponible.\n\nFerme le jeu puis clique sur « Compléter depuis le site » dans le compagnon à jour.") or "")
+  local emptyText = "Aucun résultat."
+  if not W.book then
+    emptyText = "Pour recevoir le catalogue de guilde\n\n" ..
+      "1. Quitte complètement WoW.\n" ..
+      "2. Dans le compagnon, ouvre Aperçu et clique sur « Récupérer » (en 0.9.0, « Compléter depuis le site »).\n" ..
+      "3. Relance WoW et tape /mf metiers.\n\n" ..
+      "Un /reload envoie tes données au site, sans récupérer le catalogue."
+  elseif not ready then
+    emptyText = "Le catalogue reçu du site ne contient aucune recette. Demande au responsable de guilde de vérifier le catalogue du site."
+  end
+  panel.empty:SetText(#rows == 0 and emptyText or "")
   local unit = view == 2 and "artisan" or view == 4 and "demande" or "recette"
   panel.count:SetText(#rows .. " " .. unit .. (#rows > 1 and "s" or ""))
   page(panel, 7, rows, first, function(start) first = start render() end)

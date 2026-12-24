@@ -10,6 +10,7 @@
 //! - `auctions` : envoyer les scans de l'hôtel des ventes lus dans les fichiers des addons NaowhForever et Auctionator ;
 //! - `config` : réglages et jeton sur le disque.
 
+pub mod activity;
 pub mod addon;
 pub mod api;
 pub mod auctions;

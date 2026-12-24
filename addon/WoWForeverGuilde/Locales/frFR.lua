@@ -316,11 +316,11 @@ ns.L = setmetatable({
   SCAN_RELOAD_SETTING = "Proposer de recharger après un scan de l'hôtel des ventes, pour l'envoyer au site",
   SCAN_RELOAD_TEXT = "Scan de l'hôtel des ventes terminé (%s).\n\nRecharger l'interface maintenant (environ 3 secondes) ? Le jeu n'écrit les prix sur le disque qu'au /reload ou à la déconnexion : c'est là que le compagnon les envoie au site de la guilde.",
   SCAN_RELOAD_YES = "Recharger",
-  UPGRADE_TEXT = "Une version plus récente de l'addon circule dans la guilde : %s (tu as %s).\n\nRecharger l'interface maintenant (environ 3 secondes) ? Le compagnon la copie dans ton dossier WoW dès qu'il la détecte. Si rien ne change après le rechargement, ouvre-le et clique « Vérifier les mises à jour ».",
+  UPGRADE_TEXT = "La guilde utilise déjà la version %s de l’addon (tu as %s).\n\nRecharger l’interface maintenant (environ 3 secondes) ? Le compagnon copie la mise à jour dès qu’il la détecte. Si rien ne change, ouvre Réglages dans le compagnon et clique sur « Vérifier ».",
   UPGRADE_YES = "Recharger",
   UPGRADE_LATER = "Plus tard",
   UPGRADE_CHAT = "Addon %s disponible (tu as %s) : /reload quand tu veux, le compagnon la copie dès qu'il la détecte.",
-  UPGRADE_MISSING = "Addon %s : toujours pas sur ce PC après ton rechargement (tu as %s). Ouvre le compagnon et clique « Vérifier les mises à jour », ou prends le zip sur le site, puis /reload.",
+  UPGRADE_MISSING = "Addon %s toujours pas sur ce PC après ton rechargement (tu as %s). Dans le compagnon, ouvre Réglages puis « Vérifier » ou télécharge le zip sur le site, puis /reload.",
   UPGRADE_RESTART = "Addon %s chargé, mais le jeu a été lancé avec la %s : relance le jeu quand tu peux, un /reload ne lui fait pas relire la liste des fichiers de l'addon.",
   DEATH_HEADER = SKULL .. " Avis de décès " .. SKULL,
   DEATH_WANTED_HEADER = SKULL .. " Avis de décès · WANTED " .. SKULL,
@@ -350,6 +350,12 @@ ns.L = setmetatable({
 -- son lancement, un fichier ajouté ne serait pas chargé après une mise à jour suivie d'un simple /reload.
 -- Un test refuse une version du code sans notes : en écrire à chaque version.
 ns.CHANGELOG = {
+  { version = "0.9.1", notes = {
+    "Le tabard de guilde apparaît sur la minicarte, les fenêtres et la liste des addons. Relance WoW pour charger l’icône.",
+    "Le compagnon regroupe les transferts dans Aperçu. Quitte WoW puis clique sur « Récupérer » pour actualiser le catalogue.",
+    "Le journal du compagnon garde les derniers envois. Retrouve les mises à jour et la réinstallation dans Réglages.",
+    "Métiers indique comment récupérer le catalogue et distingue un catalogue vide d’une première synchronisation.",
+  } },
   { version = "0.9.0", notes = {
     "Métiers (/mf metiers) : recettes, artisans, manquantes et demandes. Ouvre chaque métier pour actualiser ses recettes.",
     "Consulte les sacs, choisis ce que tu fournis et vérifie ta commande. Le compagnon l'envoie au /reload ou à la déconnexion.",

@@ -107,7 +107,8 @@ seul. Cahier des charges, étape 11.
   Notre addon n'intervient pas.
 - **Métiers et commandes (0.9.0)**. Appliquer les migrations Django (`uv run python manage.py migrate`) et
   charger le catalogue avec `import_gamedata` s'il est vide. Mettre à jour le compagnon et l'addon, puis utiliser
-  « Compléter depuis le site » avec le jeu fermé. Ouvrir chaque métier en jeu pour relever les recettes connues.
+  « Aperçu › Récupérer » avec le jeu fermé (« Compléter depuis le site » en 0.9.0).
+  Ouvrir chaque métier en jeu pour relever les recettes connues.
   Dans `/mf metiers`, « Manquante » signifie qu'aucun artisan connu ne possède la recette et que tous les
   relevés du métier ont au plus 14 jours. Sinon, une recette sans artisan reste « À vérifier ».
   Le nombre d'objets demandés est arrondi au lot supérieur pour calculer les composants. Les sacs sont lus

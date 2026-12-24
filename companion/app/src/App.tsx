@@ -1,319 +1,699 @@
-import { useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type AppState, type AuctionOutcome, type PullOutcome, type SyncOutcome } from "./api";
+import { api, type AppState } from "./api";
+import { Icon, type IconName } from "./Icon";
+import { describe, overview, stamp } from "./status";
+import { Setup } from "./Setup";
 
-const tabard = new URL("../src-tauri/icons/source.svg?no-inline", import.meta.url).href;
+const tabard = new URL(
+  "../src-tauri/icons/source.svg?no-inline",
+  import.meta.url,
+).href;
+const routes = [
+  ["home", "Aperçu", "compass"],
+  ["log", "Journal", "history"],
+  ["prefs", "Réglages", "settings"],
+] as const;
+type Page = (typeof routes)[number][0];
+type Confirm = {
+  title: string;
+  body: string;
+  ok: string;
+  action: () => void;
+  danger?: boolean;
+};
+export type Run = (
+  task: () => Promise<unknown>,
+  message?: string,
+) => Promise<boolean>;
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [updating, setUpdating] = useState<string | null>(null);
-
-  const refresh = () => api.getState().then(setState).catch((e) => setError(String(e)));
-
-  useEffect(() => {
-    void refresh();
-    const unlisteners = [
-      api.onSync((outcomes) => setState((s) => (s ? { ...s, last_sync: outcomes, last_sync_at: Math.floor(Date.now() / 1000) } : s))),
-      api.onPull((outcome) => setState((s) => (s ? { ...s, last_pull: outcome, last_pull_at: Math.floor(Date.now() / 1000) } : s))),
-      api.onAuctions((outcomes) => setState((s) => (s ? { ...s, last_auctions: outcomes } : s))),
-      api.onAddonInstalled(() => void refresh()),
-      api.onUpdateAvailable((version) => setUpdating(version)),
-      api.onUpdateStuck((version) => setState((s) => (s ? { ...s, update_stuck: version } : s))),
-      api.onUpdateFailed((e) => {
-        setUpdating(null);
-        setError(`Mise à jour impossible : ${e}`);
-      }),
-    ];
-    return () => {
-      for (const u of unlisteners) void u.then((fn) => fn());
-    };
+  const [page, setPage] = useState<Page>("home");
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [game, setGame] = useState<boolean | null>(null);
+  const [dialog, setDialog] = useState<Confirm | null>(null);
+  const version = useRef(0);
+  const main = useRef<HTMLElement>(null);
+  const refresh = useCallback(async () => {
+    const id = ++version.current;
+    try {
+      const next = await api.getState();
+      if (id === version.current) setState(next);
+    } catch (e) {
+      if (id === version.current) setError(String(e));
+    }
   }, []);
+  useEffect(() => {
+    let live = true;
+    const listener = api.onChange(() => void refresh());
+    void listener
+      .then(() => {
+        if (live) void refresh();
+      })
+      .catch((e) => {
+        if (live) setError(String(e));
+      });
+    void refresh();
+    return () => {
+      live = false;
+      void listener.then((stop) => stop()).catch(() => {});
+    };
+  }, [refresh]);
+  useEffect(() => {
+    if (!state?.game_dir || !state.paired) return;
+    let live = true;
+    let pending = false;
+    const probe = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const open = await api.gameRunning();
+        if (live) setGame(open);
+      } catch {
+        if (live) setGame(null);
+      } finally {
+        pending = false;
+      }
+    };
+    const focus = () => {
+      void probe();
+      void refresh();
+    };
+    void probe();
+    const timer = window.setInterval(probe, 10000);
+    window.addEventListener("focus", focus);
+    document.addEventListener("visibilitychange", focus);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", focus);
+      document.removeEventListener("visibilitychange", focus);
+    };
+  }, [state?.game_dir, state?.paired, refresh]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    main.current?.scrollTo(0, 0);
+    setToast("");
+  }, [page]);
 
-  if (!state) return <div className="app"><div className="main">{error ?? "Chargement…"}</div></div>;
-
-  const step = !state.game_dir ? "gamedir" : !state.paired ? "pair" : "status";
-
+  const run: Run = async (task, message) => {
+    setBusy(true);
+    setError("");
+    setToast("");
+    try {
+      const result = await task();
+      if (message || typeof result === "string")
+        setToast(message || String(result));
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  };
+  if (!state)
+    return (
+      <div className="loading">
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button className="mf-action" onClick={() => void refresh()}>
+              Réessayer
+            </button>
+          </>
+        ) : (
+          "Chargement du compagnon…"
+        )}
+      </div>
+    );
+  const ready = state.paired && !!state.game_dir;
+  const locked = busy || !!state.transfer || !!state.updating;
+  const installed = state.installed_addon_version === state.addon_version;
+  const openSite = (url: string) => void run(() => api.openSite(url));
+  const transfer = (pull: boolean) =>
+    void run(async () => {
+      if (pull) {
+        const open = await api.gameRunning();
+        setGame(open);
+        if (open)
+          throw new Error(
+            "WoW est encore ouvert. Quitte complètement le jeu, puis clique sur « Récupérer ».",
+          );
+      }
+      await api.transfer(pull);
+      const next = await api.getState();
+      const item = next.activity.entries.find(
+        (e) => e.data.kind === (pull ? "pull" : "sync"),
+      );
+      if (item) {
+        const { title, subtitle } = describe(item.data);
+        setToast(title + " · " + subtitle);
+      }
+    });
+  const askPull = () =>
+    setDialog({
+      title: "Récupérer les données du site ?",
+      body: "Quitte complètement WoW. Le compagnon vérifie les envois en attente, puis complète les personnages, les primes et le catalogue de métiers sur ce PC.",
+      ok: "Jeu fermé, continuer",
+      action: () => transfer(true),
+    });
+  const go = (to: Page) => {
+    setPage(to);
+    setError("");
+  };
   return (
-    <div className="app">
-      <header className="header">
-        <img src={tabard} alt="" width={48} height={48} />
-        <div className="identity">
-          <h1>Manuel Feralas</h1>
-          <div className="muted">Compagnon · envoie tes données au site à chaque déconnexion</div>
-        </div>
-        {state.display_name && <div className="muted">Lié à {state.display_name}</div>}
-      </header>
-      <main className="main">
-        {updating && <div className="card">Mise à jour vers la version {updating} en cours, le compagnon va redémarrer…</div>}
-        {state.update_stuck && !updating && (
-          <div className="card warn">
-            La mise à jour {state.update_stuck} n'a pas pu s'installer : l'installateur n'a pas réussi à fermer le compagnon.
-            Elle ne sera pas retentée toute seule avant demain. Télécharge l'installateur, quitte le compagnon (clic droit sur
-            son icône près de l'horloge, « Quitter »), puis lance l'installateur.
-            <div className="row">
-              <button className="primary" onClick={() => api.openReleases().catch((e) => setError(String(e)))}>
-                Télécharger la dernière version
-              </button>
-              <button onClick={() => api.checkUpdate().catch((e) => setError(String(e)))}>Réessayer maintenant</button>
+    <div className="mf-shell">
+      <header className="mf-mast">
+        <div className="mf-guild">
+          <img src={tabard} className="mf-crest" alt="" />
+          <div>
+            <h1>Manuel Feralas</h1>
+            <div className="owner" title={state.device_name}>
+              {ready
+                ? [state.display_name, state.device_name]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "Compagnon de guilde"}
             </div>
           </div>
+        </div>
+        {ready && (
+          <nav aria-label="Compagnon">
+            {routes.map(([key, title, icon]) => (
+              <button
+                key={key}
+                aria-current={page === key ? "page" : undefined}
+                onClick={() => go(key)}
+              >
+                <Icon name={icon} />
+                {title}
+              </button>
+            ))}
+          </nav>
         )}
-        {state.game_dir_warning &&<div className="card warn">{state.game_dir_warning}</div>}
-        {error && <div className="card ko">{error}</div>}
-        {step === "gamedir" && <GameDirStep state={state} onDone={refresh} onError={setError} />}
-        {step === "pair" && <PairStep state={state} onDone={refresh} onError={setError} />}
-        {step === "status" && <StatusView state={state} onChange={refresh} onError={setError} />}
+      </header>
+      <main ref={main}>
+        {error && (
+          <div className="notice" role="alert">
+            <span>{error}</span>
+            <button onClick={() => setError("")}>Fermer</button>
+          </div>
+        )}
+        {state.updating && (!ready || page !== "home") && (
+          <div role="status" className="notice">
+            Installation de la version {state.updating} en cours. Le compagnon
+            va redémarrer.
+          </div>
+        )}
+        {!ready ? (
+          <Setup state={state} busy={locked} run={run} />
+        ) : page === "home" ? (
+          <Overview
+            state={state}
+            game={game}
+            locked={locked}
+            onPush={() => transfer(false)}
+            onPull={askPull}
+            onPrices={() => openSite("/hv")}
+            go={go}
+          />
+        ) : page === "log" ? (
+          <Journal state={state} />
+        ) : (
+          <Settings
+            state={state}
+            locked={locked}
+            run={run}
+            ask={setDialog}
+            onUnpair={() => go("home")}
+          />
+        )}
       </main>
-      <footer className="footer">
-        <span>Compagnon {state.version} · addon {state.addon_version}</span>
-        <span>{state.game_dir ?? "dossier WoW non choisi"}</span>
-      </footer>
+      {ready && (
+        <footer>
+          <button
+            className="addon"
+            data-notice={!installed || state.addon_error ? "" : undefined}
+            onClick={() => go("prefs")}
+          >
+            <Icon name="shield-check" />
+            {state.addon_error
+              ? "Réparer l’addon"
+              : installed
+                ? "Addon " + state.addon_version + " à jour"
+                : "Installer l’addon " + state.addon_version}
+          </button>
+          <button onClick={() => openSite("/profil")}>
+            Mon profil <Icon name="arrow-up-right" />
+          </button>
+        </footer>
+      )}
+      <div className="mf-toast" role="status" hidden={!toast}>
+        {toast}
+      </div>
+      {dialog && <Confirmation value={dialog} close={() => setDialog(null)} />}
     </div>
   );
 }
 
-function GameDirStep({ state, onDone, onError }: { state: AppState; onDone: () => void; onError: (e: string) => void }) {
-  const choose = async (preset?: string) => {
-    try {
-      const path = preset ?? (await open({ directory: true, title: "Choisis le dossier World of Warcraft" }));
-      if (typeof path === "string") {
-        await api.setGameDir(path);
-        onDone();
-      }
-    } catch (e) {
-      onError(String(e));
-    }
-  };
+function Confirmation({ value, close }: { value: Confirm; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
   return (
-    <section className="card">
-      <h2>1. Où est installé le jeu ?</h2>
-      <p className="muted">
-        Le dossier <code>World of Warcraft</code> ou directement <code>_forever_</code>. Le compagnon y installera l'addon et
-        surveillera les données qu'il écrit.
-      </p>
-      {state.candidates.length > 0 && (
-        <ul className="plain">
-          {state.candidates.map((c) => (
-            <li key={c} className="row">
-              <code>{c}</code>
-              <button className="primary" onClick={() => choose(c)}>C'est celui-là</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="row">
-        <button onClick={() => choose()}>{state.candidates.length ? "Un autre dossier…" : "Choisir le dossier…"}</button>
-      </div>
-    </section>
-  );
-}
-
-function PairStep({ state, onDone, onError }: { state: AppState; onDone: () => void; onError: (e: string) => void }) {
-  const [code, setCode] = useState("");
-  const [name, setName] = useState(state.device_name);
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    setBusy(true);
-    try {
-      await api.pair(code, name);
-      onDone();
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="card">
-      <h2>2. Lier au site</h2>
-      <div className="steps">
-        <div className="step"><span className="num">1</span><span>Sur le site, ouvre <b>Profil › Compagnon</b> puis « Lier un compagnon ».</span></div>
-        <div className="step"><span className="num">2</span><span>Recopie le code à six caractères ci-dessous (valable dix minutes).</span></div>
-      </div>
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <input
-          className="code"
-          type="text"
-          value={code}
-          maxLength={6}
-          autoFocus
-          placeholder="ABC234"
-          onChange={(e) => setCode(e.target.value.toUpperCase())}
-        />
-        <input type="text" value={name} maxLength={64} onChange={(e) => setName(e.target.value)} aria-label="Nom de cette machine" />
-        <button className="primary" type="submit" disabled={busy || code.length < 6}>Lier</button>
-      </form>
-      <p className="muted">
-        Site : <code>{state.site_url}</code>{" "}
+    <dialog
+      ref={ref}
+      aria-labelledby="question"
+      className="mf-box"
+      onCancel={close}
+    >
+      <h3 id="question">{value.title}</h3>
+      <p>{value.body}</p>
+      <div className="mf-pair">
+        <button className="mf-action" autoFocus onClick={close}>
+          Annuler
+        </button>
         <button
-          onClick={async () => {
-            const url = window.prompt("Adresse du site", state.site_url);
-            if (url) await api.setSettings({ site_url: url }).then(onDone).catch((e) => onError(String(e)));
+          className={"mf-action " + (value.danger ? "mf-danger" : "mf-promote")}
+          onClick={() => {
+            close();
+            value.action();
           }}
         >
-          changer
+          {value.ok}
         </button>
-      </p>
+      </div>
+    </dialog>
+  );
+}
+
+function Heading({ title, extra }: { title: string; extra?: string }) {
+  return (
+    <div className="mf-section-title">
+      <h3>{title}</h3>
+      <span className="mf-ornament" />
+      {extra && <span className="mf-small">{extra}</span>}
+    </div>
+  );
+}
+function Row({
+  icon,
+  title,
+  body,
+  children,
+  warning = false,
+}: {
+  icon?: IconName;
+  title: ReactNode;
+  body: ReactNode;
+  children: ReactNode;
+  warning?: boolean;
+}) {
+  return (
+    <div className="mf-row">
+      {icon && (
+        <div className="mf-tile">
+          <Icon name={icon} />
+        </div>
+      )}
+      <div className="mf-info">
+        <strong>{title}</strong>
+        <small className={warning ? "mf-attn" : ""}>{body}</small>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Overview({
+  state: s,
+  game,
+  locked,
+  onPush,
+  onPull,
+  onPrices,
+  go,
+}: {
+  state: AppState;
+  game: boolean | null;
+  locked: boolean;
+  onPush: () => void;
+  onPull: () => void;
+  onPrices: () => void;
+  go: (to: Page) => void;
+}) {
+  const { hero, sync, pull, failed, upload, download, auction, auctionError } =
+    overview(s, game);
+  const pullError = pull?.kind === "failed";
+  const needsUpdate = !!(
+    s.update_stuck ||
+    s.update_error ||
+    s.addon_error ||
+    s.watch_error ||
+    s.game_dir_warning ||
+    s.installed_addon_version !== s.addon_version
+  );
+  const restore = s.activity.restored;
+  return (
+    <section className="overview">
+      <div className="mf-hero">
+        <div className="mf-veil" role="status">
+          <div className="mf-eyebrow">{hero.label}</div>
+          <h2>
+            <span
+              className="mf-seal"
+              data-notice={hero.tone === "warn" ? "" : undefined}
+            >
+              <Icon
+                name={
+                  hero.tone === "ok"
+                    ? "check"
+                    : hero.tone === "warn"
+                      ? "warning"
+                      : "clock"
+                }
+              />
+            </span>
+            {hero.title}
+          </h2>
+          <p>{hero.caption}</p>
+        </div>
+      </div>
+      <div className="mf-main">
+        <Heading
+          title="Transferts"
+          extra={
+            sync
+              ? "Dernier contrôle · " + stamp(sync.at)
+              : "En attente du premier contrôle"
+          }
+        />
+        <Row
+          title={
+            <>
+              Jeu <span>→</span> Site
+            </>
+          }
+          icon="upload"
+          body={upload}
+          warning={!!failed.length}
+        >
+          <button
+            className={
+              "mf-action " + (failed.length || auctionError ? "mf-promote" : "")
+            }
+            disabled={locked}
+            onClick={onPush}
+          >
+            {s.transfer === "sync"
+              ? "Vérification…"
+              : failed.length
+                ? "Réessayer"
+                : "Envoyer au site"}
+          </button>
+        </Row>
+        <Row
+          title={
+            <>
+              Site <span>→</span> Jeu {game && <em>Jeu ouvert</em>}
+            </>
+          }
+          icon="download"
+          warning={pullError || s.catalogue?.recipes === 0}
+          body={
+            <span
+              title={
+                restore
+                  ? "Dernière récupération · " + stamp(restore.at)
+                  : undefined
+              }
+            >
+              {pullError ? "Échec · " : ""}
+              {download}
+            </span>
+          }
+        >
+          <button
+            className={
+              "mf-action " +
+              ((pullError || !s.catalogue) && !locked && !game && !failed.length
+                ? "mf-promote"
+                : "")
+            }
+            disabled={locked}
+            onClick={onPull}
+          >
+            {s.transfer === "pull" ? "Récupération…" : "Récupérer"}
+          </button>
+        </Row>
+        {auction && (
+          <Row
+            title="Hôtel des ventes"
+            icon="gavel"
+            body={s.scanning ? "Vérification du dernier scan…" : auction}
+            warning={auctionError}
+          >
+            <button className="mf-action" onClick={onPrices}>
+              Voir les prix <Icon name="arrow-up-right" />
+            </button>
+          </Row>
+        )}
+        {hero.tone === "warn" && (
+          <button
+            className="link"
+            onClick={() => go(needsUpdate || s.storage_error ? "prefs" : "log")}
+          >
+            {needsUpdate || s.storage_error
+              ? "Ouvrir les réglages"
+              : "Voir le journal"}{" "}
+            <span aria-hidden="true">→</span>
+          </button>
+        )}
+      </div>
     </section>
   );
 }
 
-function OutcomeLine({ o }: { o: SyncOutcome }) {
-  if (o.kind === "sent")
-    return (
-      <li>
-        <span className="ok">{o.account}</span> : {o.summary}
-        {o.characters.length > 0 && <span className="muted"> · {o.characters.join(", ")}</span>}
-      </li>
-    );
-  if (o.kind === "failed") return <li><span className="ko">{o.account}</span> : {o.error}</li>;
-  if (o.kind === "duplicate") return <li><span className="muted">{o.account} : déjà reçu par le site</span></li>;
-  return <li><span className="muted">{o.account} : rien de nouveau</span></li>;
-}
-
-function AuctionLine({ o }: { o: AuctionOutcome }) {
-  switch (o.kind) {
-    case "sent":
-      return (
-        <li>
-          <span className="ok">{o.house}</span> : scan de {new Date(o.scanned_at * 1000).toLocaleString()} envoyé ({o.items} objets)
-        </li>
-      );
-    case "failed":
-      return <li><span className="ko">Envoi impossible</span> : {o.error}</li>;
-    case "duplicate":
-      return <li><span className="muted">{o.house} : scan déjà reçu par le site</span></li>;
-    case "unchanged":
-      return <li><span className="muted">{o.house} : pas de nouveau scan</span></li>;
-    case "not_allowed":
-      return null;
-  }
-}
-
-function pullText(o: PullOutcome): string {
-  switch (o.kind) {
-    case "completed":
-      return `${o.characters} personnage${o.characters > 1 ? "s" : ""} complété${o.characters > 1 ? "s" : ""} depuis le site dans ${o.accounts.join(", ")}${
-        o.created.length ? ` (fichier créé pour ${o.created.join(", ")})` : ""
-      }.`;
-    case "game_running":
-      return "Le jeu tourne : l'addon sera complété depuis le site au prochain lancement, jeu fermé.";
-    case "nothing":
-      return `Rien à compléter : ${o.reason}.`;
-    case "failed":
-      return `Complétion impossible : ${o.error}`;
-  }
-}
-
-function StatusView({ state, onChange, onError }: { state: AppState; onChange: () => void; onError: (e: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await fn();
-      onChange();
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const addonOk = state.installed_addon_version === state.addon_version;
+function Journal({ state }: { state: AppState }) {
+  const entries = state.activity.entries;
   return (
-    <>
-      <section className="card">
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <h2>Synchronisation</h2>
-          <span className="muted">{state.last_sync_at ? `dernier passage ${new Date(state.last_sync_at * 1000).toLocaleTimeString()}` : "en attente du premier fichier"}</span>
-        </div>
-        <p className="muted">
-          Comptes WoW surveillés : {state.accounts.length ? state.accounts.join(", ") : "aucun fichier de l'addon pour l'instant (connecte un personnage puis déconnecte-toi)"}.
+    <section className="mf-main">
+      <Heading title="Journal" extra="Sur cet appareil" />
+      {!entries.length && (
+        <p className="empty">
+          Les prochains envois et récupérations apparaîtront ici.
         </p>
-        {state.last_sync && state.last_sync.length > 0 && (
-          <ul className="plain">{state.last_sync.map((o, i) => <OutcomeLine key={i} o={o} />)}</ul>
-        )}
-        <div className="row">
-          <button className="primary" disabled={busy} onClick={() => run(api.syncNow)}>Synchroniser maintenant</button>
-          <button onClick={() => api.openSite("/profil")}>Ouvrir mon profil sur le site</button>
-        </div>
-        <p className="muted">
-          Dans l'autre sens, au lancement et jeu fermé, le site complète l'addon de ce PC avec tout ce qu'il sait de tes
-          personnages (autres PC, réinstallations) : rien ne repart de zéro.
-          {state.last_pull && (
-            <>
-              {" "}
-              <span className={state.last_pull.kind === "failed" ? "ko" : state.last_pull.kind === "completed" ? "ok" : undefined}>
-                {pullText(state.last_pull)}
-              </span>
-              {state.last_pull_at && ` (${new Date(state.last_pull_at * 1000).toLocaleTimeString()})`}
-            </>
-          )}
-        </p>
-        <div className="row">
-          <button disabled={busy} onClick={() => run(api.pullNow)}>Compléter depuis le site</button>
-        </div>
-      </section>
-
-      {state.last_auctions && state.last_auctions.some((o) => o.kind !== "not_allowed") && (
-        <section className="card">
-          <h2>Hôtel des ventes</h2>
-          <p className="muted">
-            Chaque scan complet fait avec NaowhForever ou Auctionator part au site à la déconnexion ou au /reload suivant.
-          </p>
-          <ul className="plain">{state.last_auctions.map((o, i) => <AuctionLine key={i} o={o} />)}</ul>
-          <div className="row">
-            <button onClick={() => api.openSite("/hv")}>Voir les prix sur le site</button>
-          </div>
-        </section>
       )}
-
-      <section className="card">
-        <h2>Addon</h2>
-        <p className="muted">
-          {state.installed_addon_version
-            ? addonOk
-              ? `Version ${state.installed_addon_version} installée dans le jeu, à jour.`
-              : `Version ${state.installed_addon_version} dans le jeu, ${state.addon_version} disponible : sera mise à jour, puis /reload ou reconnexion.`
-            : "Pas encore installé dans le jeu."}
-        </p>
-        <div className="row">
-          <button disabled={busy} onClick={() => run(api.installAddon)}>{state.installed_addon_version ? "Réinstaller l'addon" : "Installer l'addon"}</button>
-          <button disabled={busy} onClick={() => run(async () => setUpdateMessage(await api.checkUpdate()))}>Vérifier les mises à jour</button>
-          {updateMessage && <span className="muted">{updateMessage}</span>}
-        </div>
-        <p className="muted">Le compagnon se met à jour tout seul : au lancement, toutes les 10 minutes et après chaque synchronisation. L'addon suit, puis /reload ou reconnexion.</p>
-      </section>
-
-      <section className="card">
-        <h2>Réglages</h2>
-        <label className="check">
-          <input type="checkbox" checked={state.autostart} onChange={(e) => run(() => api.setSettings({ autostart: e.target.checked }))} />
-          Démarrer avec l'ordinateur
-        </label>
-        <div className="row">
-          <span className="muted">Machine : {state.device_name} · dossier : <code>{state.game_dir}</code></span>
-        </div>
-        <div className="row">
-          <button
-            className="danger"
-            disabled={busy}
-            onClick={() => {
-              if (window.confirm("Dissocier ce compagnon du site ? Il faudra refaire l'appairage.")) void run(api.unpair);
-            }}
+      {entries.map(({ at, data }, i) => {
+        const { title, subtitle, lines, tone } = describe(data);
+        return (
+          <details
+            className="mf-entry"
+            key={at + "-" + data.kind + "-" + (entries.length - i)}
           >
-            Dissocier
+            <summary>
+              <time dateTime={new Date(at * 1000).toISOString()}>
+                {stamp(at)}
+              </time>
+              <span className="mf-mark" data-tone={tone} />
+              <span className="mf-info">
+                <strong>{title}</strong>
+                <small>{subtitle}</small>
+              </span>
+            </summary>
+            {lines.map((line, j) => (
+              <p key={j}>{line}</p>
+            ))}
+          </details>
+        );
+      })}
+    </section>
+  );
+}
+
+function Settings({
+  state: s,
+  locked,
+  run,
+  ask,
+  onUnpair,
+}: {
+  state: AppState;
+  locked: boolean;
+  run: Run;
+  ask: (value: Confirm) => void;
+  onUnpair: () => void;
+}) {
+  const toggle = (key: "autostart" | "notifications", label: string) => (
+    <label className="mf-toggle">
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={s[key]}
+        disabled={locked}
+        onChange={() => void run(() => api.setSettings({ [key]: !s[key] }))}
+      />
+      <span />
+    </label>
+  );
+  const installed = !!s.installed_addon_version;
+  const updateIssue = s.update_stuck || s.update_error;
+  const repair = () => void run(api.installAddon);
+  return (
+    <section className="mf-main preferences">
+      <Heading title="Sur cet appareil" extra={s.device_name} />
+      {s.storage_error && (
+        <p role="alert" className="notice">
+          {s.storage_error}
+        </p>
+      )}
+      <Row
+        title="Démarrer avec l’ordinateur"
+        body="Fermer la fenêtre laisse le compagnon actif."
+      >
+        {toggle("autostart", "Démarrer avec l’ordinateur")}
+      </Row>
+      <Row
+        title="Notifications"
+        body="Uniquement les problèmes à résoudre en arrière-plan."
+      >
+        {toggle("notifications", "Notifications")}
+      </Row>
+      <Row
+        title="Dossier World of Warcraft"
+        body={
+          <>
+            {s.game_dir}
+            {(s.game_dir_warning || s.watch_error) && (
+              <span className="mf-attn">
+                {" "}
+                · {s.game_dir_warning || s.watch_error}
+              </span>
+            )}
+          </>
+        }
+      >
+        <button
+          className="mf-action"
+          disabled={locked}
+          onClick={() =>
+            void run(async () => {
+              const path = await open({
+                directory: true,
+                title: "Choisis le dossier World of Warcraft",
+              });
+              if (typeof path === "string") await api.setGameDir(path);
+            })
+          }
+        >
+          Changer
+        </button>
+      </Row>
+      <Row
+        title={"Compagnon " + s.version}
+        warning={!!updateIssue}
+        body={
+          s.update_error ||
+          (s.update_stuck
+            ? "Installation de la version " + s.update_stuck + " interrompue."
+            : "Mises à jour automatiques")
+        }
+      >
+        <button
+          className={"mf-action " + (updateIssue ? "mf-promote" : "")}
+          disabled={locked}
+          onClick={() => void run(api.checkUpdate)}
+        >
+          {updateIssue ? "Réessayer" : "Vérifier"}
+        </button>
+      </Row>
+      {updateIssue && (
+        <div className="help">
+          Si le problème persiste, télécharge l’installeur puis choisis «
+          Quitter » dans le menu de l’icône près de l’horloge avant de le
+          lancer.{" "}
+          <button className="link" onClick={() => void run(api.openReleases)}>
+            Télécharger l’installeur <Icon name="arrow-up-right" />
           </button>
-          <button onClick={() => run(() => api.setGameDir(""))}>Changer le dossier WoW</button>
         </div>
-      </section>
-    </>
+      )}
+      <Row
+        title={"Addon " + (s.installed_addon_version || s.addon_version)}
+        warning={!!s.addon_error}
+        body={
+          s.addon_error ||
+          (!installed
+            ? "Aucune installation détectée"
+            : s.installed_addon_version === s.addon_version
+              ? "Installé et à jour"
+              : "Version " + s.addon_version + " disponible")
+        }
+      >
+        <button
+          className="mf-action"
+          disabled={locked}
+          onClick={() =>
+            installed
+              ? ask({
+                  title: "Réinstaller l’addon ?",
+                  body: "Les fichiers de l’addon seront remplacés. Tes sons personnels sont conservés.",
+                  ok: "Réinstaller",
+                  action: repair,
+                })
+              : repair()
+          }
+        >
+          {installed ? "Réinstaller" : "Installer"}
+        </button>
+      </Row>
+      <Row
+        title={
+          (s.display_name || "Compte de guilde") +
+          " · " +
+          s.site_url.replace(/^https?:\/\//, "")
+        }
+        body={
+          s.accounts.length
+            ? "Comptes WoW · " + s.accounts.join(", ")
+            : "Aucun fichier d’addon détecté"
+        }
+      >
+        <button
+          className="mf-action mf-danger"
+          disabled={locked}
+          onClick={() =>
+            ask({
+              title: "Dissocier cet appareil ?",
+              body: "Le journal local sera effacé. Un nouveau code sera nécessaire pour reprendre les transferts. Ton compte de guilde sera conservé.",
+              ok: "Dissocier",
+              danger: true,
+              action: async () => {
+                if (await run(api.unpair)) onUnpair();
+              },
+            })
+          }
+        >
+          Dissocier
+        </button>
+      </Row>
+    </section>
   );
 }

@@ -192,7 +192,10 @@ fn complete_bounties(db: &mut Table, bounties: &[StateBounty]) {
         {
             entry.set("note", Value::Str(note.to_string()));
         }
-        let kills = entry.get_num("kills").unwrap_or(0.0).max(bounty.kills as f64);
+        let kills = entry
+            .get_num("kills")
+            .unwrap_or(0.0)
+            .max(bounty.kills as f64);
         entry.set("kills", Value::Num(kills));
         if bounty.closed {
             entry.set("closed", Value::Bool(true));
@@ -241,7 +244,10 @@ fn complete_wanted(db: &mut Table, wanted: &[StateWanted], now: i64) {
             local
         };
         entry.set("points", Value::Num(points));
-        let kills = entry.get_num("kills").unwrap_or(0.0).max(enemy.kills as f64);
+        let kills = entry
+            .get_num("kills")
+            .unwrap_or(0.0)
+            .max(enemy.kills as f64);
         entry.set("kills", Value::Num(kills));
         if entry.get("first").is_none() {
             entry.set("first", Value::Num(enemy.last_t.unwrap_or(now) as f64));
@@ -273,6 +279,23 @@ fn complete_wanted(db: &mut Table, wanted: &[StateWanted], now: i64) {
             }
         }
     }
+}
+
+/// Retrouver le catalogue déjà installé (y compris avant la mise en place du journal).
+pub fn read_catalogue(path: &Path) -> Option<crate::sync::Catalogue> {
+    let text = fs::read_to_string(path).ok()?;
+    if !text.contains("workshop") {
+        return None;
+    }
+    let assignments = parse_file(&text).ok()?;
+    let (_, Value::Table(db)) = assignments.iter().find(|(name, _)| name == DB_NAME)? else {
+        return None;
+    };
+    let book = db.get_table("workshop")?;
+    Some(crate::sync::Catalogue {
+        at: book.get_num("at")? as u64,
+        recipes: book.get_table("recipes")?.entries.len(),
+    })
 }
 
 /// Complète (ou crée) le fichier `SavedVariables` d'un compte WoW avec l'état du site. Écriture atomique.
@@ -342,10 +365,17 @@ mod tests {
         .unwrap();
         let mut data = state();
         data.workshop = Some(serde_json::json!({
-            "account": 2, "orders": [{"note": "Banque d’Orgrimmar", "supplied": {"42": 6}}],
+            "account": 2, "at": 1764200100, "orders": [{"note": "Banque d’Orgrimmar", "supplied": {"42": 6}}],
             "recipes": [{"id": 123, "reagents": [{"item_id": 42, "count": 8}]}]
         }));
         complete_file(&path, &data, 1764200100).unwrap();
+        assert_eq!(
+            read_catalogue(&path),
+            Some(crate::sync::Catalogue {
+                at: 1764200100,
+                recipes: 1
+            })
+        );
         let read = parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
         let Value::Table(db) = &read[0].1 else {
             panic!()
@@ -472,7 +502,12 @@ WoWForeverGuildeDB = {
             (Some("s7"), Some("Sylvanas"), Some("Uther"))
         );
         assert_eq!(
-            (site.get_num("gold"), site.get_num("max"), site.get_num("t"), site.get_num("kills")),
+            (
+                site.get_num("gold"),
+                site.get_num("max"),
+                site.get_num("t"),
+                site.get_num("kills")
+            ),
             (Some(0.0), Some(1.0), Some(1764100000.0), Some(0.0))
         );
         assert_eq!(site.get_str("item"), Some("2 × Lotus noir"));
@@ -516,7 +551,10 @@ WoWForeverGuildeDB = {
             (Some(1764000700.0), Some(1411.0), Some("seen"))
         );
         let voljin = wanted.get_table("vol'jin").unwrap();
-        assert_eq!((voljin.get_num("points"), voljin.get_str("name")), (Some(1.0), Some("Vol'jin")));
+        assert_eq!(
+            (voljin.get_num("points"), voljin.get_str("name")),
+            (Some(1.0), Some("Vol'jin"))
+        );
         assert!(voljin.get("last").is_none() && voljin.get_table("victims").is_some());
     }
 
