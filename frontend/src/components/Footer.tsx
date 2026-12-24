@@ -1,7 +1,8 @@
 /** Pied de page : signature Butschi Digital Systems, discrète, sous le contenu. */
 export function Footer() {
   return (
-    <footer className="mx-auto flex w-full max-w-6xl items-center justify-center gap-1.5 px-4 py-6 text-xs text-muted">
+    <footer className="shell flex flex-wrap items-center justify-center gap-1.5 border-t border-border py-4 text-[11px] text-muted sm:justify-end">
+      <span className="mr-auto hidden sm:block">WoW Forever · Guilde</span>
       <span>
         made with <span className="text-gold">♥</span> by
       </span>

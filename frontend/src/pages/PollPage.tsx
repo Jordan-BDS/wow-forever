@@ -71,6 +71,7 @@ function PollDetail({ poll }: { poll: Poll }) {
   const canVote = poll.status === "proposals" || poll.status === "votes";
   const voteLimitReached = poll.max_votes_per_user != null && poll.my_vote_count >= poll.max_votes_per_user;
   const winner = poll.proposals.find((p) => p.id === poll.validated_proposal);
+  const totalVotes = poll.proposals.reduce((sum, p) => sum + p.vote_count, 0);
   const topVotes = poll.proposals[0]?.vote_count ?? 0;
   const canDelete = isOfficer && poll.proposals.length === 0 && poll.status !== "validated";
   const canCancel = isOfficer && poll.status !== "validated" && poll.status !== "cancelled";
@@ -146,7 +147,13 @@ function PollDetail({ poll }: { poll: Poll }) {
                   const mine = proposal.author.id === me.id;
                   const isTop = proposal.vote_count === topVotes && topVotes > 0;
                   return (
-                    <li key={proposal.id} className="flex flex-wrap items-center gap-3 p-3">
+                    <li
+                      key={proposal.id}
+                      className={clsx(
+                        "flex flex-wrap items-center gap-3 p-4",
+                        proposal.has_voted && "bg-gold/5",
+                      )}
+                    >
                       <span className="w-6 text-right font-mono text-sm text-muted">{index + 1}.</span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -168,8 +175,8 @@ function PollDetail({ poll }: { poll: Poll }) {
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="min-w-8 text-center text-lg font-semibold">
-                          {proposal.vote_count}
+                        <span className="min-w-8 text-center text-sm font-semibold text-gold">
+                          {proposal.vote_count} vote{proposal.vote_count > 1 ? "s" : ""}
                         </span>
                         {canVote && (
                           <Button
@@ -194,6 +201,15 @@ function PollDetail({ poll }: { poll: Poll }) {
                             ✕
                           </Button>
                         )}
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
+                      >
+                        <div
+                          className="h-full bg-success"
+                          style={{ width: (totalVotes ? (100 * proposal.vote_count) / totalVotes : 0) + "%" }}
+                        />
                       </div>
                     </li>
                   );

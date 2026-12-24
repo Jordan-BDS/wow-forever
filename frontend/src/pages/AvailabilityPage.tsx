@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useGuildAvailability, useMembers } from "@/api/hooks";
 import { AvailabilityGrid } from "@/components/AvailabilityGrid";
-import { Button, Card, PageTitle, PageSkeleton } from "@/components/ui";
+import { Card, PageTitle, PageSkeleton } from "@/components/ui";
 import { namesByCell } from "@/lib/availability";
 
 export function AvailabilityPage() {
@@ -17,8 +17,8 @@ export function AvailabilityPage() {
     <>
       <PageTitle
         actions={
-          <Link to="/profil">
-            <Button variant="ghost">Renseigner les miennes</Button>
+          <Link to="/profil" className="action action-ghost">
+            Renseigner les miennes
           </Link>
         }
       >
@@ -26,8 +26,9 @@ export function AvailabilityPage() {
       </PageTitle>
       <Card>
         <p className="mb-3 text-sm text-muted">
-          {contributors} membre{contributors > 1 && "s"} sur {activeMembers} ont renseigné leurs créneaux.
-          Plus la case est verte, plus il y a de monde ; survole pour voir qui.
+          {contributors} membre{contributors > 1 && "s"} sur {activeMembers}{" "}
+          {contributors === 1 ? "a renseigné ses créneaux." : "ont renseigné leurs créneaux."}
+          Choisis un créneau pour voir les membres disponibles.
         </p>
         <AvailabilityGrid mode="heatmap" names={namesByCell(slots)} total={Math.max(contributors, 1)} />
       </Card>

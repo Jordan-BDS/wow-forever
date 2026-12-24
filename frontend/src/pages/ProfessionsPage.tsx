@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
+import { Portrait } from "@/components/Portrait";
 import { Link } from "react-router";
 import { useCharacters, useGameData } from "@/api/hooks";
-import { ClassDot, ClassName } from "@/components/game";
+import { ClassName } from "@/components/game";
 import { Card, PageTitle, Select, PageSkeleton } from "@/components/ui";
 import { findClass } from "@/lib/game";
 
@@ -51,7 +52,7 @@ export function ProfessionsPage() {
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted">
               <tr>
-                <th className="px-3 py-2">Métier</th>
+                <th className="px-3 py-3">Métier</th>
                 <th className="px-3 py-2">Niveau</th>
                 <th className="px-3 py-2">Personnage</th>
                 <th className="hidden px-3 py-2 sm:table-cell">Joueur</th>
@@ -70,7 +71,7 @@ export function ProfessionsPage() {
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-24 overflow-hidden rounded bg-surface-2">
+                        <div className="hidden h-1.5 w-24 overflow-hidden rounded bg-surface-2 sm:block">
                           <div
                             className="h-full bg-gold"
                             style={{ width: `${((entry.skill ?? 0) / 300) * 100}%` }}
@@ -84,7 +85,7 @@ export function ProfessionsPage() {
                         to={`/personnages/${character.id}`}
                         className="flex items-center gap-2 hover:text-gold"
                       >
-                        <ClassDot playerClass={playerClass} />
+                        <Portrait slug={character.player_class} className="hidden size-8 sm:block" />
                         <ClassName playerClass={playerClass}>{character.name}</ClassName>
                       </Link>
                     </td>

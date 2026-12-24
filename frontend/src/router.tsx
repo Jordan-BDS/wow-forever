@@ -2,7 +2,6 @@ import type { ComponentType } from "react";
 import { createBrowserRouter } from "react-router";
 import { RequireAuth } from "./auth/RequireAuth";
 import { Layout } from "./components/Layout";
-import { SectionLayout } from "./components/SectionLayout";
 import { PageSpinner } from "./components/ui";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
@@ -11,6 +10,7 @@ import { PollsPage } from "./pages/PollsPage";
 /** Les pages chargées à la demande : chacune est un fichier à part, hors du script de démarrage. L'accueil,
  * la connexion et les sondages (que l'accueil reprend) restent dans celui-ci. */
 const PAGES = {
+  MorePage: () => import("./pages/MorePage").then((m) => m.MorePage),
   AgendaPage: () => import("./pages/AgendaPage").then((m) => m.AgendaPage),
   AuctionsPage: () => import("./pages/AuctionsPage").then((m) => m.AuctionsPage),
   AvailabilityPage: () => import("./pages/AvailabilityPage").then((m) => m.AvailabilityPage),
@@ -91,28 +91,26 @@ export const router = createBrowserRouter([
           { path: "agenda/:id", lazy: page("EventPage") },
           { path: "agenda/:id/modifier", lazy: page("EventFormPage") },
           { path: "profil", lazy: page("ProfilePage") },
-          {
-            Component: SectionLayout,
-            children: [
-              { path: "roster", lazy: page("RosterPage") },
-              { path: "membres", lazy: page("MembersPage") },
-              { path: "membres/:id", lazy: page("MemberPage") },
-              { path: "disponibilites", lazy: page("AvailabilityPage") },
-              { path: "sondages", Component: PollsPage },
-              { path: "sondages/:id", lazy: page("PollPage") },
-              { path: "classements", lazy: page("RankingsPage") },
-              { path: "wanted", lazy: page("WantedPage") },
-              { path: "primes", lazy: page("BountiesPage") },
-              { path: "guilde", lazy: page("GuildPage") },
-              { path: "tests", lazy: page("TestsPage") },
-              { path: "hv", lazy: page("AuctionsPage") },
-              { path: "crafts", lazy: page("CraftsPage") },
-              { path: "metiers", lazy: page("ProfessionsPage") },
-              { path: "objets", lazy: page("ItemsPage") },
-              { path: "talents", lazy: page("TalentsPage") },
-              { path: "recettes", lazy: page("RecipesPage") },
-            ],
-          },
+          { path: "plus", lazy: page("MorePage") },
+          { path: "roster", lazy: page("RosterPage") },
+          { path: "membres", lazy: page("MembersPage") },
+          { path: "membres/:id", lazy: page("MemberPage") },
+          { path: "disponibilites", lazy: page("AvailabilityPage") },
+          { path: "sondages", Component: PollsPage },
+          { path: "sondages/:id", lazy: page("PollPage") },
+          { path: "classements", lazy: page("RankingsPage") },
+          { path: "wanted", lazy: page("WantedPage") },
+          { path: "primes", lazy: page("BountiesPage") },
+          { path: "primes/nouvelle", lazy: page("BountiesPage") },
+          { path: "primes/comptes", lazy: page("BountiesPage") },
+          { path: "guilde", lazy: page("GuildPage") },
+          { path: "tests", lazy: page("TestsPage") },
+          { path: "hv", lazy: page("AuctionsPage") },
+          { path: "crafts", lazy: page("CraftsPage") },
+          { path: "metiers", lazy: page("ProfessionsPage") },
+          { path: "objets", lazy: page("ItemsPage") },
+          { path: "talents", lazy: page("TalentsPage") },
+          { path: "recettes", lazy: page("RecipesPage") },
         ],
       },
     ],

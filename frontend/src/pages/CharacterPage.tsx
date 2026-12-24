@@ -13,7 +13,7 @@ import { EquipmentPanel } from "@/components/EquipmentPanel";
 import { ProgressPanel } from "@/components/ProgressPanel";
 import { RecipesPanel } from "@/components/RecipesPanel";
 import { TalentPanel } from "@/components/TalentPanel";
-import clsx from "clsx";
+import { Portrait } from "@/components/Portrait";
 import { useState } from "react";
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import { ClassName, GameRoleTag, LevelBadge } from "@/components/game";
@@ -74,8 +74,8 @@ export function CharacterPage() {
                   Définir comme main
                 </Button>
               )}
-              <Link to={`/personnages/${id}/modifier`}>
-                <Button variant="ghost">Modifier</Button>
+              <Link to={`/personnages/${id}/modifier`} className="action action-ghost">
+                Modifier
               </Link>
               <Button
                 variant="danger"
@@ -90,6 +90,7 @@ export function CharacterPage() {
           )
         }
       >
+        <Portrait slug={character.player_class} className="mr-3 inline-block size-12 align-middle" />
         <ClassName playerClass={playerClass}>{character.full_name || character.name}</ClassName>
         {character.is_main && <span className="ml-2 text-sm text-muted">main</span>}
         <span className="ml-3 inline-flex items-center gap-2 align-middle">
@@ -166,18 +167,14 @@ export function CharacterPage() {
           )}
         </Card>
         <div className="md:col-span-2">
-          <div className="nav-scroll -mx-4 mb-3 flex gap-1 overflow-x-auto border-b border-border px-4 text-sm sm:mx-0 sm:px-0">
+          <div className="mb-4 flex flex-wrap gap-1.5">
             {(["equipment", "talents", "recipes", "progress"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setTab(tab)}
-                className={clsx(
-                  "-mb-px whitespace-nowrap border-b-2 px-3 py-2",
-                  activeTab === tab
-                    ? "border-gold text-gold"
-                    : "border-transparent text-muted hover:text-text",
-                )}
+                className="option"
+                aria-pressed={activeTab === tab}
               >
                 {tab === "equipment"
                   ? "Équipement et stats"

@@ -3,7 +3,7 @@ import { useCharacters, useGameData, useGuildAvailability, useMembers } from "@/
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import { AvailabilityGrid } from "@/components/AvailabilityGrid";
 import { CharacterName, ClassDot, GameRoleTag, LevelBadge } from "@/components/game";
-import { Button, Card, PageTitle, RoleBadge, PageSkeleton } from "@/components/ui";
+import { Card, PageTitle, RoleBadge, PageSkeleton } from "@/components/ui";
 import { namesByCell } from "@/lib/availability";
 import { findClass } from "@/lib/game";
 
@@ -30,14 +30,14 @@ export function MemberPage() {
       <PageTitle
         actions={
           isMe && (
-            <Link to="/profil">
-              <Button variant="ghost">Modifier mon profil</Button>
+            <Link to="/profil" className="action action-ghost">
+              Modifier mon profil
             </Link>
           )
         }
       >
-        <span className="flex items-center gap-3">
-          <img src={member.avatar_url} alt="" className="size-10 rounded-full border border-border" />
+        <span className="flex flex-wrap items-center gap-3">
+          <img src={member.avatar_url} alt="" className="portrait size-11" />
           {member.display_name}
           <RoleBadge role={member.site_role} />
         </span>

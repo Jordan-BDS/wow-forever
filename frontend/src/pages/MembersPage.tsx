@@ -93,13 +93,13 @@ export function MembersPage() {
                       key={member.id}
                       className={clsx("border-b border-border/60", !member.is_active && "opacity-60")}
                     >
-                      <td className="px-3 py-2 sm:px-4">
+                      <td className="px-3 py-4 sm:px-4">
                         <div className="flex items-center gap-3">
                           <Link
                             to={`/membres/${member.id}`}
                             className="flex items-center gap-3 text-text hover:text-gold"
                           >
-                            <img src={member.avatar_url} alt="" className="size-8 shrink-0 rounded-full" />
+                            <img src={member.avatar_url} alt="" className="portrait size-9" />
                             <span className="font-medium">{member.display_name}</span>
                           </Link>
                           {isMe && <span className="text-xs text-muted">(toi)</span>}

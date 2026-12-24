@@ -1,45 +1,53 @@
-import clsx from "clsx";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { usePrefetchPage } from "@/api/prefetch";
 import { useCurrentUser } from "@/auth/useCurrentUser";
-import { SECTIONS, isSectionActive, visibleTabs } from "@/lib/navigation";
+import { SECTIONS, currentTab, isSectionActive, visibleTabs } from "@/lib/navigation";
+import { Icon } from "./Icon";
 
-/** Sous-navigation d'une section (Guilde, Métiers, Données), puis la page. */
-export function SectionLayout() {
-  const me = useCurrentUser();
+/** Titre et sous-navigation partagés par les pages de la rubrique. */
+export function SectionLayout({
+  children,
+  actions,
+}: {
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
   const { pathname } = useLocation();
+  const me = useCurrentUser();
   const prefetch = usePrefetchPage();
-  const section = SECTIONS.find((s) => s.tabs && isSectionActive(s, pathname));
-  const tabs = section ? visibleTabs(section, me.site_role) : [];
-
+  const section = SECTIONS.find((s) => isSectionActive(s, pathname));
+  const current = currentTab(pathname);
+  const tabs =
+    section && pathname !== "/plus" && pathname !== "/primes/nouvelle"
+      ? visibleTabs(section, me.site_role)
+      : [];
   return (
-    <>
+    <div className="mb-5 grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="page-title">
+          {current && !/^\/(personnages|membres)\/\d+$/.test(pathname) && (
+            <Icon name={current.icon} className="shrink-0 text-gold" size={23} />
+          )}
+          <span className="min-w-0">{children}</span>
+        </h1>
+        {actions}
+      </div>
       {tabs.length > 0 && (
-        <nav
-          className="nav-scroll -mx-4 -mt-3 mb-6 flex gap-1 overflow-x-auto border-b border-border px-4 text-sm sm:mx-0 sm:px-0"
-          aria-label={section?.label}
-        >
-          {tabs.map((tab) => (
-            <NavLink
-              key={tab.to}
-              to={tab.to}
-              onPointerEnter={() => prefetch(tab.to)}
-              onFocus={() => prefetch(tab.to)}
-              className={({ isActive }) =>
-                clsx(
-                  "whitespace-nowrap px-3 py-2 transition-colors",
-                  isActive
-                    ? "text-text shadow-[inset_0_-2px_0_var(--color-gold)]"
-                    : "text-muted hover:text-text",
-                )
-              }
+        <nav className="flex flex-wrap gap-1.5" aria-label={section?.label}>
+          {tabs.map((t) => (
+            <Link
+              key={t.to}
+              className="option"
+              aria-current={current?.to === t.to ? "page" : undefined}
+              to={t.to}
+              onPointerEnter={() => prefetch(t.to)}
+              onFocus={() => prefetch(t.to)}
             >
-              {tab.label}
-            </NavLink>
+              {t.label}
+            </Link>
           ))}
         </nav>
       )}
-      <Outlet context={me} />
-    </>
+    </div>
   );
 }

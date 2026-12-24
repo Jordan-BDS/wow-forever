@@ -1,7 +1,8 @@
+import { Icon } from "@/components/Icon";
 import { useMutation } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams, useLocation, useSearchParams } from "react-router";
 import {
   api,
   errorMessage,
@@ -13,11 +14,14 @@ import {
 } from "@/api/client";
 import { KEYS, useCharacters, useEvent, useGameData, useInvalidate } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
-import { KindBadge, StatusBadge } from "@/components/EventBits";
+import { EventThumb, RoleSummary, SignupBadge } from "@/components/EventBits";
 import { ClassDot, ClassName, GameRoleTag } from "@/components/game";
-import { Button, Card, Field, Input, PageTitle, Select, PageSkeleton } from "@/components/ui";
+import { Button, Card, Field, Input, Select, PageSkeleton, Textarea, Pill } from "@/components/ui";
 import {
   PLACEMENTS,
+  EVENT_KIND_LABEL,
+  confirmedLabel,
+  roleNeeds,
   PLACEMENT_LABEL,
   SIGNUP_STATUSES,
   SIGNUP_STATUS_LABEL,
@@ -32,7 +36,7 @@ export function EventPage() {
   const event = useEvent(id);
   if (event.isPending) return <PageSkeleton />;
   if (!event.data) return <Navigate to="/agenda" replace />;
-  return <EventDetail event={event.data} />;
+  return <EventDetail key={event.data.id} event={event.data} />;
 }
 
 function EventDetail({ event }: { event: GuildEvent }) {
@@ -43,7 +47,14 @@ function EventDetail({ event }: { event: GuildEvent }) {
   const [error, setError] = useState<string | null>(null);
   const [duplicateAt, setDuplicateAt] = useState<string | null>(null);
   const canManage = event.organizer.id === me.id || isOfficerOrAbove(me.site_role);
-  const refresh = () => invalidate(KEYS.event(event.id), KEYS.events);
+  const refresh = () => invalidate(KEYS.events);
+  const [params] = useSearchParams();
+  const answering = params.has("repondre");
+  const fromHome = useLocation().state?.fromHome === true;
+  async function answered() {
+    await refresh();
+    if (fromHome && answering) navigate("/", { replace: true });
+  }
 
   const [announced, setAnnounced] = useState(false);
   const announce = useMutation({
@@ -98,64 +109,75 @@ function EventDetail({ event }: { event: GuildEvent }) {
 
   return (
     <>
-      <PageTitle
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {canManage && (
-              <>
-                <Link to={`/agenda/${event.id}/modifier`}>
-                  <Button variant="ghost">Modifier</Button>
-                </Link>
-                <Button
-                  variant={event.effective_status === "cancelled" ? "ghost" : "danger"}
-                  disabled={toggleCancel.isPending}
-                  onClick={() => toggleCancel.mutate()}
-                >
-                  {event.effective_status === "cancelled" ? "Rétablir" : "Annuler"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={remove.isPending}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "Supprimer définitivement cet événement ? Les inscriptions seront perdues et il sera retiré de Discord.",
-                      )
+      <Link to={fromHome ? "/" : "/agenda"} className="mb-4 inline-flex items-center gap-2 text-sm">
+        <Icon name="back" size={15} />
+        {fromHome ? "Accueil" : "Agenda"}
+      </Link>
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <EventThumb event={event} />
+        <div className="min-w-[150px] flex-1">
+          <h1 className="text-2xl sm:text-3xl">{event.title}</h1>
+          <p className="text-sm text-muted">
+            {formatLongDate(event.starts_at)} à {formatTime(event.starts_at)}
+            {event.ends_at && " → " + formatTime(event.ends_at)} · {EVENT_KIND_LABEL[event.kind]}
+            {event.min_level && " · Niveau " + event.min_level} · Par{" "}
+            <Link to={`/membres/${event.organizer.id}`}>{event.organizer.display_name}</Link>
+          </p>
+        </div>
+        <SignupBadge event={event} />
+      </div>
+      <details className="mb-3" open={canManage}>
+        <summary className="mb-3 w-fit text-sm text-gold">
+          {canManage ? "Gestion de la sortie" : "Options de la sortie"}
+        </summary>
+        <div className="flex flex-wrap gap-2">
+          {canManage && (
+            <>
+              <Link to={`/agenda/${event.id}/modifier`} className="action action-ghost">
+                Modifier
+              </Link>
+              <Button
+                variant={event.effective_status === "cancelled" ? "ghost" : "danger"}
+                disabled={toggleCancel.isPending}
+                onClick={() => toggleCancel.mutate()}
+              >
+                {event.effective_status === "cancelled" ? "Rétablir" : "Annuler"}
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Supprimer définitivement cet événement ? Les inscriptions seront perdues et il sera retiré de Discord.",
                     )
-                      remove.mutate();
-                  }}
-                >
-                  Supprimer
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={announce.isPending || announced}
-                  onClick={() => announce.mutate()}
-                >
-                  {announced ? "Composition publiée" : "Publier sur Discord"}
-                </Button>
-              </>
-            )}
-            <Button
-              variant="ghost"
-              onClick={() => {
-                const next = new Date(event.starts_at);
-                next.setDate(next.getDate() + 7);
-                setDuplicateAt((v) => (v === null ? toLocalInput(next) : null));
-              }}
-            >
-              Dupliquer
-            </Button>
-          </div>
-        }
-      >
-        <span className="flex flex-wrap items-center gap-2">
-          <KindBadge kind={event.kind} />
-          {event.title}
-          <StatusBadge status={event.effective_status} />
-        </span>
-      </PageTitle>
-
+                  )
+                    remove.mutate();
+                }}
+              >
+                Supprimer
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={announce.isPending || announced}
+                onClick={() => announce.mutate()}
+              >
+                {announced ? "Composition publiée" : "Publier sur Discord"}
+              </Button>
+            </>
+          )}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const next = new Date(event.starts_at);
+              next.setDate(next.getDate() + 7);
+              setDuplicateAt((v) => (v === null ? toLocalInput(next) : null));
+            }}
+          >
+            Dupliquer
+          </Button>
+        </div>
+      </details>
       {duplicateAt !== null && (
         <Card className="mb-4 flex flex-wrap items-end gap-3">
           <Field label="Nouvelle date de début">
@@ -175,64 +197,64 @@ function EventDetail({ event }: { event: GuildEvent }) {
       )}
       {error && <p className="mb-4 text-sm text-danger">{error}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
-        <div className="space-y-4">
-          <Card className="space-y-2 text-sm">
-            <p className="font-display text-xl capitalize">{formatLongDate(event.starts_at)}</p>
-            <p className="font-mono text-lg">
-              {formatTime(event.starts_at)}
-              {event.ends_at && ` → ${formatTime(event.ends_at)}`}
-            </p>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-              {instance && (
-                <>
-                  <dt className="text-muted">Instance</dt>
-                  <dd>
-                    {instance.name} ({instance.size})
-                  </dd>
-                </>
-              )}
-              <dt className="text-muted">Organisateur</dt>
-              <dd>
-                <Link to={`/membres/${event.organizer.id}`}>{event.organizer.display_name}</Link>
-              </dd>
-              {event.min_level && (
-                <>
-                  <dt className="text-muted">Niveau</dt>
-                  <dd>{event.min_level} minimum</dd>
-                </>
-              )}
-              <dt className="text-muted">Inscriptions</dt>
-              <dd>
-                {event.signups_open
-                  ? `ouvertes, clôture ${formatRemaining(event.signup_deadline ?? event.starts_at)}`
-                  : "closes"}
-                {event.signup_deadline && (
-                  <span className="text-muted"> ({formatDateTime(event.signup_deadline)})</span>
-                )}
-              </dd>
-              {event.discord_url && (
-                <>
-                  <dt className="text-muted">Discord</dt>
-                  <dd>
-                    <a href={event.discord_url} target="_blank" rel="noreferrer" className="underline">
-                      Voir dans l'onglet Événements
-                    </a>
-                  </dd>
-                </>
-              )}
-            </dl>
-            {event.description && (
-              <p className="whitespace-pre-wrap border-t border-border pt-2">{event.description}</p>
+      <div
+        className={clsx(
+          "grid items-start gap-5 mb-5",
+          answering ? "md:grid-cols-[1.45fr_1fr]" : "md:grid-cols-[1fr_1.45fr]",
+        )}
+      >
+        {answering && <SignupWidget event={event} onChange={answered} />}
+        <Card className="space-y-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg">
+              <Icon name="group" className="text-gold" />
+              Composition
+            </h2>
+            <span className="text-xs text-muted">{confirmedLabel(event)}</span>
+          </div>
+          <RoleSummary event={event} expanded />
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-4 text-xs">
+            {instance && (
+              <>
+                <dt className="text-muted">Instance</dt>
+                <dd>
+                  {instance.name} ({instance.size})
+                </dd>
+              </>
             )}
-          </Card>
-          <SignupWidget event={event} onChange={refresh} />
-        </div>
+            <dt className="text-muted">Inscriptions</dt>
+            <dd>
+              {event.signups_open
+                ? `ouvertes, clôture ${formatRemaining(event.signup_deadline ?? event.starts_at)}`
+                : "closes"}
+              {event.signup_deadline && (
+                <span className="text-muted"> ({formatDateTime(event.signup_deadline)})</span>
+              )}
+            </dd>
+            {event.discord_url && (
+              <>
+                <dt className="text-muted">Discord</dt>
+                <dd>
+                  <a href={event.discord_url} target="_blank" rel="noreferrer" className="underline">
+                    Voir dans l'onglet Événements
+                  </a>
+                </dd>
+              </>
+            )}
+          </dl>
+          {event.description && (
+            <div className="grid gap-2">
+              <h3 className="text-lg">Mot de {event.organizer.display_name}</h3>
+              <p className="whitespace-pre-wrap text-muted">{event.description}</p>
+            </div>
+          )}
+        </Card>
+        {!answering && <SignupWidget event={event} onChange={answered} />}
+      </div>
 
-        <div className="space-y-4">
-          <CompositionBoard event={event} canManage={canManage} onChange={refresh} onError={setError} />
-          <SignupList event={event} />
-        </div>
+      <div className="space-y-4">
+        <CompositionBoard event={event} canManage={canManage} onChange={refresh} onError={setError} />
+        <SignupList event={event} />
       </div>
     </>
   );
@@ -245,18 +267,18 @@ function SignupWidget({ event, onChange }: { event: GuildEvent; onChange: () => 
   const mine = (characters.data ?? []).filter((c) => c.owner.id === me.id);
   const eligible = mine.filter((c) => !event.min_level || (c.level ?? 1) >= event.min_level);
   const current = event.my_signup;
-  const [characterId, setCharacterId] = useState<number>(
-    current?.character.id ?? eligible.find((c) => c.is_main)?.id ?? eligible[0]?.id ?? 0,
-  );
+  const [characterId, setCharacterId] = useState<number>(current?.character.id ?? 0);
   const [role, setRole] = useState<GameRole | "">(current?.role ?? "");
   const [status, setStatus] = useState<SignupStatus>(current?.status ?? "present");
   const [comment, setComment] = useState(current?.comment ?? "");
   const [error, setError] = useState<string | null>(null);
 
-  const character = mine.find((c) => c.id === characterId);
+  const character =
+    eligible.find((c) => c.id === characterId) ?? eligible.find((c) => c.is_main) ?? eligible[0];
   const roles = character ? ([character.main_role, character.off_role].filter(Boolean) as GameRole[]) : [];
   const effectiveRole = roles.includes(role as GameRole) ? (role as GameRole) : roles[0];
 
+  const [feedback, setFeedback] = useState("");
   const save = useMutation({
     mutationFn: async () => {
       if (!character || !effectiveRole) throw { detail: "Choisis un personnage." };
@@ -268,6 +290,7 @@ function SignupWidget({ event, onChange }: { event: GuildEvent; onChange: () => 
     },
     onSuccess: () => {
       setError(null);
+      setFeedback("Réponse enregistrée.");
       return onChange();
     },
     onError: (e) => setError(errorMessage(e)),
@@ -278,7 +301,11 @@ function SignupWidget({ event, onChange }: { event: GuildEvent; onChange: () => 
       const { error } = await api.DELETE("/api/events/{id}/signup/", { params: { path: { id: event.id } } });
       if (error) throw error;
     },
-    onSuccess: onChange,
+    onSuccess: () => {
+      setError(null);
+      setFeedback("Réponse retirée.");
+      return onChange();
+    },
     onError: (e) => setError(errorMessage(e)),
   });
 
@@ -291,6 +318,16 @@ function SignupWidget({ event, onChange }: { event: GuildEvent; onChange: () => 
       </Card>
     );
   }
+  if (characters.isPending) return <PageSkeleton />;
+  if (characters.isError)
+    return (
+      <Card role="alert">
+        Impossible de charger tes personnages.{" "}
+        <button className="text-gold" onClick={() => void characters.refetch()}>
+          Réessayer
+        </button>
+      </Card>
+    );
   if (mine.length === 0) {
     return (
       <Card className="text-sm text-muted">
@@ -309,20 +346,27 @@ function SignupWidget({ event, onChange }: { event: GuildEvent; onChange: () => 
 
   return (
     <Card>
-      <h2 className="mb-3 font-display text-lg">{current ? "Mon inscription" : "Je m'inscris"}</h2>
+      <h2 className="mb-4 flex items-center gap-2 text-xl">
+        <Icon name="accept" className="text-gold" />
+        Ta réponse
+      </h2>
       <form
         className="space-y-3"
+        onChange={() => setFeedback("")}
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 grid-cols-[minmax(0,1fr)_auto]">
           <Field label="Personnage">
             <Select
               className="w-full"
-              value={characterId}
-              onChange={(e) => setCharacterId(Number(e.target.value))}
+              value={character?.id}
+              onChange={(e) => {
+                setCharacterId(Number(e.target.value));
+                setRole("");
+              }}
             >
               {eligible.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -345,52 +389,57 @@ function SignupWidget({ event, onChange }: { event: GuildEvent; onChange: () => 
             </Select>
           </Field>
         </div>
-        <Field label="Statut">
-          <div className="flex flex-wrap gap-1">
+        <fieldset className="min-w-0">
+          <legend className="mb-2 text-sm text-muted">Disponibilité</legend>
+          <div className="flex flex-wrap gap-1.5">
             {SIGNUP_STATUSES.map((s) => (
-              <button
+              <Pill
                 key={s}
-                type="button"
-                onClick={() => setStatus(s)}
-                className={clsx(
-                  "rounded-md border px-2.5 py-1 text-sm",
-                  status === s
-                    ? "border-gold bg-gold/15 text-gold"
-                    : "border-border text-muted hover:text-text",
-                )}
+                active={status === s}
+                onClick={() => {
+                  setStatus(s);
+                  setFeedback("");
+                }}
               >
                 {SIGNUP_STATUS_LABEL[s]}
-              </button>
+              </Pill>
             ))}
           </div>
-        </Field>
-        <Field label="Commentaire">
-          <Input
+        </fieldset>
+        <Field label="Commentaire facultatif">
+          <Textarea
+            rows={2}
             value={comment}
             maxLength={240}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Ex. je ramène les potions"
           />
         </Field>
-        <div className="flex items-center gap-2">
-          <Button type="submit" disabled={save.isPending}>
-            {current ? "Mettre à jour" : "M'inscrire"}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" disabled={save.isPending || remove.isPending}>
+            <Icon name="check" />
+            {current ? "Modifier ma réponse" : "Envoyer ma réponse"}
           </Button>
           {current && (
             <Button
               type="button"
               variant="danger"
-              disabled={remove.isPending}
+              disabled={remove.isPending || save.isPending}
               onClick={() => remove.mutate()}
             >
-              Me désinscrire
+              Retirer ma réponse
             </Button>
           )}
         </div>
         {error && <p className="text-sm text-danger">{error}</p>}
-        {current && (
+        {feedback && !error && (
+          <p role="status" className="text-sm text-success">
+            {feedback}
+          </p>
+        )}
+        {current && current.status !== "absent" && (
           <p className="text-xs text-muted">
-            Placement : <strong>{PLACEMENT_LABEL[current.placement]}</strong>
+            Placement · <strong>{PLACEMENT_LABEL[current.placement]}</strong>
           </p>
         )}
       </form>
@@ -431,16 +480,11 @@ function CompositionBoard({
   });
 
   const candidates = event.signups.filter((s) => s.status !== "absent");
-  const needs: Record<GameRole, number | null | undefined> = {
-    tank: event.need_tanks,
-    heal: event.need_heals,
-    dps: event.need_dps,
-  };
-
+  const needs = roleNeeds(event);
   const renderSignup = (signup: Signup) => {
     const playerClass = findClass(gamedata.data, signup.character.player_class);
     return (
-      <li key={signup.id} className="flex items-center gap-2 text-sm">
+      <li key={signup.id} className="flex flex-wrap items-center gap-2 text-sm">
         <ClassDot playerClass={playerClass} />
         <Link to={`/personnages/${signup.character.id}`} className="truncate">
           <ClassName playerClass={playerClass}>{signup.character.name}</ClassName>
@@ -483,12 +527,12 @@ function CompositionBoard({
   return (
     <Card>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="font-display text-lg">Composition</h2>
+        <h2 className="font-display text-lg">Groupes par rôle</h2>
         <span className="text-xs text-muted">
           {canManage ? "Place les candidats en confirmé ou sur le banc." : "Validée par l'organisateur."}
         </span>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-3">
         {GAME_ROLES.map((role) => {
           const confirmed = candidates.filter((s) => s.role === role && s.placement === "confirmed");
           const waiting = candidates.filter((s) => s.role === role && s.placement === "unplaced");

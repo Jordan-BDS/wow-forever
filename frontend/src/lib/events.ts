@@ -1,4 +1,12 @@
-import type { EventKind, EventStatus, Instance, InstanceKind, Placement, SignupStatus } from "@/api/client";
+import type {
+  GuildEvent,
+  EventKind,
+  EventStatus,
+  Instance,
+  InstanceKind,
+  Placement,
+  SignupStatus,
+} from "@/api/client";
 
 export const EVENT_KINDS: EventKind[] = ["raid", "dungeon", "pvp", "social"];
 
@@ -81,6 +89,18 @@ export function monthGrid(year: number, month: number): Date[][] {
 
 const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat("fr-FR", { timeStyle: "short", timeZone: "Europe/Paris" });
+const shortDateFormat = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "Europe/Paris",
+});
+const parisDay = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" });
+const parisHour = new Intl.DateTimeFormat("fr-FR", {
+  hour: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Europe/Paris",
+});
 const longDateFormat = new Intl.DateTimeFormat("fr-FR", {
   weekday: "long",
   day: "numeric",
@@ -91,3 +111,21 @@ const longDateFormat = new Intl.DateTimeFormat("fr-FR", {
 export const formatMonth = (year: number, month: number) => monthFormat.format(new Date(year, month, 1));
 export const formatTime = (iso: string) => timeFormat.format(new Date(iso));
 export const formatLongDate = (iso: string) => longDateFormat.format(new Date(iso));
+
+export function eventDay(iso: string, now = new Date()) {
+  const date = new Date(iso);
+  if (parisDay.format(date) === parisDay.format(now))
+    return parseInt(parisHour.format(date)) >= 18 ? "Ce soir" : "Aujourd’hui";
+  const day = shortDateFormat.format(date);
+  return day[0].toUpperCase() + day.slice(1);
+}
+
+export function roleNeeds(event: GuildEvent) {
+  return { tank: event.need_tanks, heal: event.need_heals, dps: event.need_dps };
+}
+
+export function confirmedLabel(event: GuildEvent) {
+  const { tank, heal, dps } = event.confirmed;
+  const count = tank + heal + dps;
+  return `${count}${event.max_size ? " / " + event.max_size : ""} confirmé${count > 1 ? "s" : ""}`;
+}

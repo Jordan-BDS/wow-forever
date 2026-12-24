@@ -44,7 +44,7 @@ export function WantedPage() {
 
   return (
     <>
-      <PageTitle>Wanted — têtes mises à prix</PageTitle>
+      <PageTitle>Wanted · Têtes mises à prix</PageTitle>
       <p className="mb-4 text-sm text-muted">
         Un joueur adverse qui tue un membre prend un point de prime. L'abattre rapporte sa prime du moment au
         chasseur et à tout son groupe : elle retombe à zéro, jusqu'à ce qu'il tue de nouveau un membre.{" "}

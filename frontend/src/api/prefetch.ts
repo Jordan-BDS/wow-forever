@@ -12,6 +12,7 @@ const PAGE_QUERIES: Record<string, (client: QueryClient) => void> = {
   "/": (client) => {
     void client.prefetchQuery(eventsQuery());
     void client.prefetchQuery(pollsQuery);
+    void client.prefetchQuery(bountiesQuery);
     void client.prefetchQuery(rankingsQuery("week", "player"));
   },
   "/personnages": (client) => void client.prefetchQuery(charactersQuery),
@@ -26,6 +27,7 @@ const PAGE_QUERIES: Record<string, (client: QueryClient) => void> = {
   "/classements": (client) => void client.prefetchQuery(rankingsQuery("week", "player")),
   "/wanted": (client) => void client.prefetchQuery(wantedQuery("season")),
   "/primes": (client) => void client.prefetchQuery(bountiesQuery),
+  "/primes/comptes": (client) => void client.prefetchQuery(bountiesQuery),
   "/hv": (client) => void client.prefetchQuery(auctionsQuery(DEFAULT_AUCTION_FILTERS)),
   "/metiers": (client) => void client.prefetchQuery(charactersQuery),
 };

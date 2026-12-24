@@ -1,12 +1,13 @@
+import { Link, useNavigate } from "react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorMessage, type Member } from "@/api/client";
 import { KEYS, useInvalidate, useMyAvailability } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
-import { ME_KEY } from "@/auth/useMe";
+import { ME_KEY, useLogout } from "@/auth/useMe";
 import { AvailabilityGrid } from "@/components/AvailabilityGrid";
 import { PendingCharactersCard, SyncJourney } from "@/components/GameSync";
-import { Button, Card, Field, Input, PageTitle, PageSkeleton } from "@/components/ui";
+import { Button, Card, Field, Input, PageTitle, PageSkeleton, RoleBadge } from "@/components/ui";
 import { cellsToSlots, slotsToCells } from "@/lib/availability";
 
 type DmKind = "placement" | "reminder" | "craft" | "auction";
@@ -25,23 +26,53 @@ const DM_KINDS: { key: DmKind; label: string; help: string }[] = [
 export function ProfilePage() {
   const me = useCurrentUser();
   const availability = useMyAvailability();
-  if (availability.isPending) return <PageSkeleton />;
+  const logout = useLogout();
+  const navigate = useNavigate();
+
   return (
     <>
-      <PageTitle>Mon profil</PageTitle>
+      <PageTitle
+        actions={
+          <div className="flex items-center flex-wrap gap-3">
+            <Link to="/personnages" className="text-sm">
+              Mes personnages
+            </Link>
+            <Button
+              variant="ghost"
+              disabled={logout.isPending}
+              onClick={() => logout.mutate(undefined, { onSettled: () => navigate("/login") })}
+            >
+              Déconnexion
+            </Button>
+          </div>
+        }
+      >
+        Mon profil
+      </PageTitle>
+      <Card className="mb-5 flex flex-wrap gap-4 items-center">
+        <img className="portrait size-12" src={me.avatar_url} alt="" />
+        <h2 className="text-2xl">{me.display_name}</h2>
+        <RoleBadge role={me.site_role} />
+      </Card>
       <div className="space-y-5">
         <SyncJourney />
         <PendingCharactersCard />
-        <div className="grid gap-5 md:grid-cols-[360px_1fr]">
+        <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
           <Card className="space-y-5">
             <ProfileForm key={me.id} initialName={me.display_name} initialBio={me.bio ?? ""} />
             <div className="rule-gold opacity-60" />
             <DmPreferences key={`${me.dm_enabled}-${me.dm_muted_kinds.join(",")}`} me={me} />
           </Card>
-          <AvailabilityEditor
-            key={JSON.stringify(availability.data)}
-            initial={slotsToCells(availability.data ?? [])}
-          />
+          {availability.isPending ? (
+            <PageSkeleton />
+          ) : availability.isError ? (
+            <Card role="alert">Tes disponibilités sont indisponibles.</Card>
+          ) : (
+            <AvailabilityEditor
+              key={JSON.stringify(availability.data)}
+              initial={slotsToCells(availability.data ?? [])}
+            />
+          )}
         </div>
       </div>
     </>

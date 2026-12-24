@@ -1,3 +1,11 @@
+import valley from "@/assets/valley.svg";
+import { Icon } from "./Icon";
+import { ROLE_COLOR, ROLE_LABEL, GAME_ROLES } from "@/lib/game";
+import raid from "@/assets/raid.svg";
+import social from "@/assets/social.svg";
+import pvp from "@/assets/pvp.svg";
+import dungeon from "@/assets/dungeon.svg";
+import dragon from "@/assets/dragon.svg";
 import clsx from "clsx";
 import { Link } from "react-router";
 import type { GuildEvent } from "@/api/client";
@@ -7,10 +15,11 @@ import {
   EVENT_KIND_LABEL,
   EVENT_STATUS_LABEL,
   SIGNUP_STATUS_LABEL,
-  formatLongDate,
+  eventDay,
+  confirmedLabel,
+  roleNeeds,
   formatTime,
 } from "@/lib/events";
-import { Card } from "./ui";
 
 export function KindBadge({ kind }: { kind: GuildEvent["kind"] }) {
   return (
@@ -34,50 +43,101 @@ export function StatusBadge({ status }: { status: GuildEvent["effective_status"]
   );
 }
 
-/** Ligne d'événement pour les listes (agenda, accueil). */
-export function EventRow({ event }: { event: GuildEvent }) {
-  const me = useCurrentUser();
-  const total = event.candidates.tank + event.candidates.heal + event.candidates.dps;
+function eventArt(event: GuildEvent) {
+  if (event.instance === "onyxia" || event.instance === "blackwing-lair") return dragon;
+  return { raid, dungeon, pvp, social }[event.kind];
+}
+
+export function EventVista({ event }: { event: GuildEvent }) {
   return (
-    <Link to={`/agenda/${event.id}`} className="block text-text hover:text-text">
-      <Card
-        className={clsx(
-          "flex flex-wrap items-center gap-x-3 gap-y-1 py-3 transition hover:border-gold/50",
-          event.effective_status !== "planned" && "opacity-60",
-        )}
-      >
-        <div className="w-24 shrink-0 text-sm">
-          <div className="capitalize text-muted">{formatLongDate(event.starts_at)}</div>
-          <div className="font-mono text-lg">{formatTime(event.starts_at)}</div>
-        </div>
-        <div className="min-w-0 grow basis-40">
-          <div className="flex flex-wrap items-center gap-2">
-            <KindBadge kind={event.kind} />
-            <span className="truncate font-display text-lg">{event.title}</span>
-            <StatusBadge status={event.effective_status} />
-          </div>
-          <div className="text-xs text-muted">
-            Organisé par {event.organizer.display_name}
-            {event.organizer.id === me.id && " (toi)"}
-            {event.min_level && ` · niveau ${event.min_level}+`}
-          </div>
-        </div>
-        <div className="ml-auto text-right text-sm">
-          <div>
-            {total} inscrit{total > 1 && "s"}
-            {event.max_size && <span className="text-muted"> / {event.max_size}</span>}
-          </div>
-          {event.my_signup ? (
-            <div className="text-xs text-success">
-              {SIGNUP_STATUS_LABEL[event.my_signup.status]}
-              {event.my_signup.placement === "confirmed" && " · confirmé"}
-              {event.my_signup.placement === "bench" && " · banc"}
+    <img
+      className={clsx(
+        "vista",
+        event.kind === "pvp" && "hue-rotate-45",
+        event.instance === "onyxia" && "-hue-rotate-15",
+      )}
+      alt=""
+      fetchPriority="high"
+      src={event.kind === "raid" ? raid : valley}
+    />
+  );
+}
+export function EventThumb({ event }: { event: GuildEvent }) {
+  return <img className="event-thumb" src={eventArt(event)} alt="" />;
+}
+
+export function SignupBadge({ event }: { event: GuildEvent }) {
+  const signup = event.my_signup;
+  if (event.effective_status !== "planned") return <StatusBadge status={event.effective_status} />;
+  if (!signup)
+    return (
+      <span className={clsx("flag", !event.signups_open && "flag-neutral")}>
+        {event.signups_open && <Icon name="clock" size={13} />}
+        {event.signups_open ? "Sans réponse" : "Inscriptions closes"}
+      </span>
+    );
+  const confirmed = signup.status !== "absent" && signup.placement === "confirmed";
+  const status = SIGNUP_STATUS_LABEL[signup.status];
+  return (
+    <span
+      className={clsx("flag", confirmed && "flag-confirmed", signup.status === "absent" && "flag-neutral")}
+    >
+      {confirmed && <Icon name="check" size={14} />}
+      {confirmed && signup.status === "present" ? "Confirmé" : status}
+      {confirmed && signup.status !== "present" && " · confirmé"}
+      {signup.placement === "bench" && " · banc"}
+      {signup.placement === "unplaced" && signup.status === "present" && " · non placé"}
+    </span>
+  );
+}
+
+export function RoleSummary({ event, expanded = false }: { event: GuildEvent; expanded?: boolean }) {
+  const needs = roleNeeds(event);
+  return (
+    <div className={expanded ? "grid gap-3" : "role-strip"}>
+      {GAME_ROLES.map((role) => {
+        const need = needs[role];
+        const count = event.confirmed[role];
+        const label = count + (need != null ? " / " + need : "");
+        return (
+          <div key={role}>
+            <div className="flex items-center gap-1.5">
+              <Icon name={role} className={ROLE_COLOR[role]} size={16} />
+              <span className={expanded ? "mr-auto" : "sr-only"}>{ROLE_LABEL[role]}</span>
+              <span>{expanded ? label : label.replaceAll(" ", "")}</span>
             </div>
-          ) : (
-            event.signups_open && <div className="text-xs text-gold">Pas encore inscrit</div>
-          )}
-        </div>
-      </Card>
+            {expanded && need != null && need > 0 && (
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div className="h-full bg-success" style={{ width: Math.min(count / need, 1) * 100 + "%" }} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function EventRow({ event, compact = false }: { event: GuildEvent; compact?: boolean }) {
+  const me = useCurrentUser();
+  return (
+    <Link to={`/agenda/${event.id}`} className="event-row clickable">
+      <EventThumb event={event} />
+      <span className="min-w-0 flex-1">
+        <strong className="block font-semibold">{event.title}</strong>
+        <span className="event-meta">
+          {eventDay(event.starts_at)} · {formatTime(event.starts_at)} · {EVENT_KIND_LABEL[event.kind]}
+        </span>
+        {!compact && (
+          <span className="event-meta">
+            {event.organizer.display_name}
+            {me.id === event.organizer.id && " (toi)"}
+            {event.min_level && ` · niveau ${event.min_level}+`} · {confirmedLabel(event)}
+          </span>
+        )}
+      </span>
+      <SignupBadge event={event} />
+      <Icon name="next" size={16} className="hidden shrink-0 text-muted lg:block" />
     </Link>
   );
 }

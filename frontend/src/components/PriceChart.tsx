@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   formatChange,
   formatMoney,
@@ -44,10 +44,9 @@ const hourFormat = new Intl.DateTimeFormat("fr-FR", {
 });
 
 function useWidth() {
-  // Une référence par fonction : le cadre mesuré disparaît et revient (période sans scan), l'effet doit le suivre.
-  const [element, ref] = useState<HTMLDivElement | null>(null);
+  // Observer le nouveau cadre à chaque réouverture, même après une période vide.
   const [width, setWidth] = useState(640);
-  useLayoutEffect(() => {
+  const ref = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
     if (element.clientWidth) setWidth(element.clientWidth);
     if (typeof ResizeObserver === "undefined") return;
@@ -56,7 +55,7 @@ function useWidth() {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [element]);
+  }, []);
   return [ref, width] as const;
 }
 

@@ -1,145 +1,368 @@
 @import "tailwindcss";
+@import "./home.css";
 
-/*
-  Thème « bannière de Hurlevent » : bleu nuit du tissu, or brodé pour la structure,
-  parchemin pour le texte. Les couleurs de classe WoW restent intactes.
-*/
 @theme {
-  --color-bg: #0b1424;
-  --color-surface: #152238;
-  --color-surface-2: #1c2d49;
-  --color-border: #2a3d5e;
-  --color-text: #efe6cf;
-  --color-muted: #9aa7bd;
-  --color-gold: #d9b84a;
-  --color-gold-light: #ead27a;
-  --color-gold-dark: #a8862a;
-  --color-danger: #d4624c;
-  --color-success: #7cb97a;
-  --color-alliance: #2b5bb0;
-  --color-royal: #2b5bb0;
-  --color-horde: #b3382c;
-
-  --font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Marcellus", "Palatino Linotype", Georgia, serif;
+  --color-bg: #0c171f;
+  --color-surface: #162935;
+  --color-surface-2: #1e3544;
+  --color-border: #304550;
+  --color-field: #516571;
+  --color-text: #f6efdf;
+  --color-muted: #acbfcb;
+  --color-gold: #edc181;
+  --color-gold-light: #ffe0a7;
+  --color-gold-dark: #96784f;
+  --color-danger: #ff9c83;
+  --color-success: #80dbb9;
+  --color-alliance: #3971be;
+  --color-royal: #3864aa;
+  --color-horde: #a44134;
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --font-display: Georgia, "Marcellus", "Palatino Linotype", serif;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.925rem;
 }
 
 :root {
   color-scheme: dark;
 }
-
 @layer base {
   body {
     @apply bg-bg text-text antialiased;
-    font-size: 17px;
-    line-height: 1.5;
     min-height: 100vh;
+    background-image: radial-gradient(ellipse at 22% 0%, #335c6940, transparent 60rem);
+    font-variant-numeric: tabular-nums;
   }
-
-  /*
-    Fond : Hurlevent au couchant (assets/bg.webp) sous un voile bleu nuit, plus dense vers le bas
-    où s'étalent les listes. Pseudo-élément fixe plutôt que background-attachment: fixed,
-    que iOS ignore. Le ciel reste visible derrière la bannière, qui est translucide.
-  */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      linear-gradient(
-        180deg,
-        rgba(11, 20, 36, 0.7) 0%,
-        rgba(11, 20, 36, 0.84) 40%,
-        rgba(11, 20, 36, 0.93) 100%
-      ),
-      url("./assets/bg.webp") center 30% / cover no-repeat var(--color-bg);
-  }
-
-  @media (prefers-reduced-data: reduce) {
-    body::before {
-      display: none;
-    }
-  }
-
   h1,
   h2,
   h3 {
+    text-wrap: balance;
     font-family: var(--font-display);
-    letter-spacing: 0.01em;
     font-weight: 400;
+    line-height: 1.22;
   }
-
+  :is(h1, h2, h3, p, dd, td, li) {
+    overflow-wrap: anywhere;
+  }
   a {
     @apply text-gold hover:text-gold-light;
   }
-
-  *:focus-visible {
+  button:enabled,
+  summary,
+  select:enabled,
+  input[type="checkbox"]:enabled {
+    cursor: pointer;
+  }
+  button,
+  select,
+  input,
+  textarea {
+    max-width: 100%;
+    min-width: 0;
+  }
+  :is(select, option) {
+    color-scheme: dark;
+  }
+  input[type="checkbox"] {
+    accent-color: var(--color-gold);
+  }
+  :focus-visible {
     outline: 2px solid var(--color-gold);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
-
-  thead th {
-    font-weight: 500;
+  th {
     color: var(--color-muted);
+    font-weight: 500;
   }
-
-  /*
-    Mobile : un enfant de grille a par défaut min-width:auto, donc un tableau ou un <select> trop
-    large élargit la colonne au lieu de défiler dans sa carte, et toute la page part sur le côté.
-    On remet le minimum à zéro partout ; le contenu large défile dans son conteneur overflow-x-auto.
-  */
+  tbody tr:hover {
+    background: #ffffff05;
+  }
   .grid > * {
     min-width: 0;
   }
-
-  /* Filet de sécurité : aucun élément ne doit faire défiler la page horizontalement. */
-  html,
-  body {
-    overflow-x: clip;
+  @media (pointer: coarse) {
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) {
+      font-size: 16px !important;
+    }
   }
 }
 
-/* Barres de navigation : défilement possible sur mobile, sans barre visible. */
-.nav-scroll {
-  scrollbar-width: none;
+@layer components {
+  .shell {
+    width: 100%;
+    max-width: 75rem;
+    margin-inline: auto;
+    padding-inline: clamp(14px, 3vw, 36px);
+  }
+  .masthead {
+    background: #10222e;
+    border-bottom: 1px solid #856d485e;
+  }
+  .masthead-inner {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    min-height: 74px;
+  }
+  .brand,
+  .profile-link,
+  .primary-nav a {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    color: var(--color-text);
+  }
+  .brand {
+    min-width: 0;
+    max-width: 28%;
+  }
+  .brand img {
+    margin-left: -5px;
+    filter: drop-shadow(0 2px 4px #010c14a6);
+  }
+  .profile-link {
+    font-size: 0.9rem;
+    font-weight: 500;
+    max-width: 14%;
+    min-height: 44px;
+  }
+  .profile-link[aria-current],
+  .profile-link:hover,
+  .brand:hover {
+    color: var(--color-gold);
+  }
+  .portrait {
+    border-radius: 50%;
+    border: 1px solid #c5a069;
+    box-shadow:
+      0 0 0 2px #0d1622,
+      0 0 0 3px #c5a06948;
+    flex-shrink: 0;
+    object-fit: cover;
+  }
+  .primary-nav {
+    display: flex;
+    align-self: stretch;
+    flex: 1;
+    justify-content: center;
+    gap: clamp(12px, 2.1vw, 34px);
+  }
+  .primary-nav a {
+    gap: 4px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: #c9d7de;
+    position: relative;
+    white-space: nowrap;
+    justify-content: center;
+  }
+  .primary-nav a:hover,
+  .primary-nav [aria-current] {
+    color: var(--color-gold);
+  }
+  .primary-nav [aria-current] {
+    background: linear-gradient(0deg, #ffc34a10, transparent 60%);
+    box-shadow: inset 0 -2px var(--color-gold);
+  }
+  .primary-nav [aria-current]::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    position: absolute;
+    bottom: -2px;
+    transform: rotate(45deg);
+    background: #f8d794;
+  }
+  .page-title {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: clamp(1.6rem, 3.3vw, 2.05rem);
+    min-width: 0;
+  }
+  .panel,
+  .collection {
+    min-width: 0;
+    border-radius: 10px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    box-shadow: 0 2px 5px #020d151a;
+  }
+  .panel {
+    padding: clamp(14px, 2vw, 20px);
+  }
+  .collection > * + * {
+    border-top: 1px solid var(--color-border);
+  }
+  .collection > :first-child {
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+  }
+  .collection > :last-child {
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
+  }
+  .clickable {
+    transition:
+      background-color 0.16s,
+      border-color 0.16s;
+  }
+  .clickable:hover {
+    background-color: #213a49;
+    border-color: #5d6e72;
+  }
+  .action,
+  .option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    line-height: 1.35;
+    min-height: 40px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: 0.9rem;
+    font-weight: 500;
+    transition:
+      background-color 0.16s,
+      color 0.16s,
+      border-color 0.16s;
+    padding: 0.55rem 0.9rem;
+  }
+  .action:disabled,
+  .option:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .action-primary {
+    color: #261d12;
+    background: linear-gradient(#f9d698, #e3ae62);
+    border-color: #f3cb84;
+    font-weight: 650;
+    box-shadow:
+      inset 0 0 0 2px #ffd2842b,
+      0 2px 7px #030e1933;
+  }
+  .action-primary:not(:disabled):hover {
+    background: #ffe2a8;
+    color: #211408;
+  }
+  .action-ghost {
+    color: var(--color-text);
+    background: var(--color-surface);
+    border-color: var(--color-field);
+  }
+  .action-ghost:hover,
+  .option:hover {
+    color: var(--color-gold-light);
+    background: #253948;
+    border-color: var(--color-gold-dark);
+  }
+  .action-danger {
+    color: var(--color-danger);
+    border-color: #d575605c;
+  }
+  .action-danger:hover {
+    border-color: var(--color-danger);
+    background: #f5856422;
+  }
+  .option {
+    font-size: 0.875rem;
+    color: #c9d7de;
+    border-color: var(--color-border);
+    background: #10212c;
+    padding: 0.5rem 0.72rem;
+    min-height: 37px;
+  }
+  .option:is([aria-current="page"], [aria-pressed="true"]) {
+    background: #d39d4620;
+    color: var(--color-gold);
+    border-color: #a3895f;
+    box-shadow: inset 0 -2px var(--color-gold);
+  }
+  .rule-gold {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #d2ab6f, transparent);
+  }
+  .banner {
+    background: linear-gradient(#142833ef, #0c171ff7);
+    box-shadow: 0 18px 60px #071018bf;
+  }
+  .login {
+    background:
+      linear-gradient(180deg, #0c171f47, #0c171fe3),
+      url("./assets/bg.webp") center / cover no-repeat;
+  }
+  @media (max-width: 960px) {
+    .masthead-inner {
+      gap: 12px;
+    }
+    .profile-link span {
+      display: none;
+    }
+  }
+  @media (max-width: 840px) {
+    .masthead-inner {
+      flex-wrap: wrap;
+      gap: 3px;
+      padding-top: 9px;
+    }
+    .primary-nav {
+      order: 3;
+      flex: 0 0 100%;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 45px;
+    }
+    .profile-link {
+      margin-left: auto;
+      max-width: 32%;
+    }
+    .profile-link span {
+      display: block;
+    }
+    .brand {
+      max-width: 65%;
+    }
+  }
+  @media (max-width: 580px) {
+    .profile-link span,
+    .primary-nav [href="/personnages"] {
+      display: none;
+    }
+    .profile-link {
+      min-width: 44px;
+      justify-content: center;
+    }
+    .brand {
+      max-width: calc(100% - 52px);
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+    }
+    .primary-nav a {
+      min-width: 42px;
+      font-size: clamp(12px, 3.45vw, 14px);
+    }
+    .action,
+    .option {
+      font-size: 0.825rem;
+      padding-inline: 0.65rem;
+    }
+  }
+  @media (pointer: coarse), (max-width: 580px) {
+    .action,
+    .option,
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    select {
+      min-height: 44px;
+    }
+    .primary-nav a {
+      min-height: 44px;
+    }
+  }
 }
-.nav-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-/* Filet d'or brodé, utilisé sous les titres et dans la bannière. */
-.rule-gold {
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--color-gold) 15%, var(--color-gold) 85%, transparent);
-}
-
-/* Bannière d'en-tête : tissu plus sombre, double filet d'or en bas. */
-.banner {
-  background: linear-gradient(180deg, rgba(13, 26, 48, 0.82), rgba(11, 20, 36, 0.78));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  position: relative;
-}
-.banner::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 5px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--color-gold-dark) 12%,
-    var(--color-gold) 50%,
-    var(--color-gold-dark) 88%,
-    transparent
-  );
-  -webkit-mask: linear-gradient(#000 0 1px, transparent 1px 3px, #000 3px 4px, transparent 4px);
-  mask: linear-gradient(#000 0 1px, transparent 1px 3px, #000 3px 4px, transparent 4px);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

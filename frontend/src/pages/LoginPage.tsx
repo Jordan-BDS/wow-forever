@@ -12,9 +12,9 @@ export function LoginPage() {
   if (me.data) return <Navigate to="/" replace />;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="login flex min-h-screen flex-col">
       <div className="flex flex-1 flex-col items-center justify-center px-4 py-12">
-        <div className="banner w-full max-w-md rounded-md border border-gold-dark/50 px-8 pt-10 pb-8 text-center">
+        <div className="banner w-full max-w-md rounded-xl border border-gold-dark/50 px-8 pt-10 pb-8 text-center">
           <Emblem className="mx-auto size-24" />
           <h1 className="mt-5 font-display text-4xl text-gold">WoW Forever</h1>
           <div className="rule-gold mx-auto mt-3 w-40" />
@@ -24,10 +24,7 @@ export function LoginPage() {
               {LOGIN_ERRORS[errorCode] ?? "Connexion impossible."}
             </p>
           )}
-          <a
-            href={discordLoginUrl}
-            className="mt-8 inline-flex w-full items-center justify-center gap-2 rounded-sm border border-gold-dark bg-gold px-4 py-3 font-medium text-bg transition-colors hover:border-gold-light hover:bg-gold-light hover:text-bg"
-          >
+          <a href={discordLoginUrl} className="action action-primary mt-8 w-full py-3">
             <DiscordLogo />
             Entrer avec Discord
           </a>

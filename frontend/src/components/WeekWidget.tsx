@@ -2,9 +2,8 @@ import { Link } from "react-router";
 import { useGameData } from "@/api/hooks";
 import { formatValue, useRankings } from "@/api/sync";
 import { CharacterName, ClassName } from "@/components/game";
-import { TitleCards } from "@/components/TitleBadges";
 import { Card, Skeleton } from "@/components/ui";
-import { findClass, weekSpan } from "@/lib/game";
+import { findClass } from "@/lib/game";
 
 /** Les catégories qui donnent un Roxor, avec le nom du titre en jeu. */
 const RACES: { key: string; title: string }[] = [
@@ -19,39 +18,7 @@ const RACES: { key: string; title: string }[] = [
   { key: "bounty", title: "Chasseur de primes" },
 ];
 
-/** Accueil, tout en haut : les Roxors de la semaine passée (définitifs). Rien tant qu'aucun n'est attribué. */
-export function WeekTitles() {
-  const { data, isPending } = useRankings("week", "player");
-  if (!isPending && (!data || data.titles.length === 0)) return null;
-  return (
-    <section className="mb-8" aria-busy={isPending}>
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h2 className="font-display text-lg">Roxors de la semaine passée</h2>
-          {data && <span className="text-xs text-muted">{weekSpan(data.titles[0].week_start)}</span>}
-        </div>
-        <Link to="/classements" className="text-sm">
-          Tous les classements
-        </Link>
-      </div>
-      {data ? (
-        <TitleCards titles={data.titles} mob={data.mob_of_week.previous} wanted={data.most_wanted} />
-      ) : (
-        <div
-          role="status"
-          aria-label="Chargement des Roxors"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} card className="h-[118px]" />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/** Accueil : la course en cours vers les prochains Roxors (même requête que WeekTitles, mise en cache). */
+/** Classements provisoires de la semaine. */
 export function WeekWidget() {
   const rankings = useRankings("week", "player");
   const gamedata = useGameData();

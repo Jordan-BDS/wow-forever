@@ -11,49 +11,24 @@ import { ROLE_LABELS } from "@/lib/roles";
 
 type Variant = "primary" | "ghost" | "danger";
 
-const variants: Record<Variant, string> = {
-  primary: "border border-gold-dark bg-gold text-bg hover:bg-gold-light hover:border-gold-light",
-  ghost: "border border-border bg-transparent text-text hover:border-gold hover:text-gold",
-  danger: "border border-danger/50 text-danger hover:border-danger hover:bg-danger/10",
-};
-
 export function Button({
   variant = "primary",
   className,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  return (
-    <button
-      className={clsx(
-        "inline-flex items-center justify-center gap-2 rounded-sm px-3.5 py-2 text-sm font-medium transition-colors",
-        "disabled:cursor-not-allowed disabled:opacity-50",
-        variants[variant],
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <button className={clsx("action", "action-" + variant, className)} {...props} />;
 }
 
-/** Carte : tissu de bannière légèrement translucide (le fond affleure), bordure fine, liseré plus clair en haut. */
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={clsx(
-        "min-w-0 rounded-md border border-border bg-surface/90 bg-gradient-to-b from-surface-2/40 to-surface/90 p-4",
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <div className={clsx("panel", className)} {...props} />;
 }
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       className={clsx(
-        "w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted/70",
-        "focus:border-gold focus:outline-none",
+        "w-full rounded-md border border-field bg-bg px-3 py-2 text-sm text-text placeholder:text-muted/70",
+        "focus:border-gold",
         className,
       )}
       {...props}
@@ -65,8 +40,8 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={clsx(
-        "w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted/70",
-        "focus:border-gold focus:outline-none",
+        "w-full rounded-md border border-field bg-bg px-3 py-2 text-sm text-text placeholder:text-muted/70",
+        "focus:border-gold",
         className,
       )}
       {...props}
@@ -78,7 +53,7 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   return (
     <select
       className={clsx(
-        "max-w-full rounded-sm border border-border bg-bg px-2 py-1.5 text-sm text-text focus:border-gold focus:outline-none",
+        "max-w-full rounded-md border border-field bg-bg px-2 py-1.5 text-sm text-text focus:border-gold",
         className,
       )}
       {...props}
@@ -158,17 +133,7 @@ export function Skeleton({ card = false, className }: { card?: boolean; classNam
   );
 }
 
-/** Titre de page en capitales romaines gravées, souligné d'un court filet d'or. */
-export function PageTitle({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
-  return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <h1 className="min-w-0 font-display text-3xl text-text after:mt-2 after:block after:h-px after:w-14 after:bg-gold">
-        {children}
-      </h1>
-      {actions}
-    </div>
-  );
-}
+export { SectionLayout as PageTitle } from "./SectionLayout";
 
 /** Filtre en pastille (périodes, groupes) : active en or, sinon discrète. */
 export function Pill({
@@ -181,16 +146,7 @@ export function Pill({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={clsx(
-        "rounded-full border px-3 py-1 text-sm transition-colors",
-        active
-          ? "border-gold bg-surface-2 text-gold-light"
-          : "border-border bg-surface-2 text-muted hover:text-text",
-      )}
-    >
+    <button type="button" onClick={onClick} aria-pressed={active} className="option">
       {children}
     </button>
   );

@@ -1,10 +1,11 @@
+import { Portrait } from "@/components/Portrait";
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { Character, GameRole } from "@/api/client";
 import { useCharacters, useGameData } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
-import { CharacterName, ClassDot, ClassName, GameRoleTag, LevelBadge } from "@/components/game";
-import { Button, Card, PageTitle, Select, PageSkeleton } from "@/components/ui";
+import { CharacterName, ClassDot, ClassName, GameRoleTag } from "@/components/game";
+import { Card, PageTitle, Select, PageSkeleton, Pill } from "@/components/ui";
 import { GAME_ROLES, ROLE_LABEL, findClass, specName } from "@/lib/game";
 import { isOfficerOrAbove } from "@/lib/roles";
 import { COMPOSITION_MODES, type CompositionMode, groupByOwner, summarize } from "@/lib/roster";
@@ -46,105 +47,97 @@ export function RosterPage() {
       <PageTitle
         actions={
           isOfficerOrAbove(me.site_role) ? (
-            <Link to="/personnages/nouveau">
-              <Button>Saisir un personnage (officier)</Button>
+            <Link className="action action-primary" to="/personnages/nouveau">
+              Saisir un personnage (officier)
             </Link>
           ) : undefined
         }
       >
-        Roster
+        Roster de la guilde
       </PageTitle>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
-        <Card className="overflow-x-auto p-0">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border p-3 text-sm">
-            <Select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Classe">
-              <option value="">Toutes les classes</option>
-              {gamedata.data?.classes.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-            <Select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value as GameRole | "")}
-              aria-label="Rôle"
-            >
-              <option value="">Tous les rôles</option>
-              {GAME_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
-                </option>
-              ))}
-            </Select>
-            <label className="flex items-center gap-2 text-muted">
-              Niveau ≥
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={minLevel}
-                onChange={(e) => setMinLevel(Number(e.target.value) || 1)}
-                className="w-16 rounded-md border border-border bg-bg px-2 py-1 text-text"
-              />
-            </label>
-            <span className="ml-auto text-muted">
-              {groups.length} joueur{groups.length > 1 && "s"}
-            </span>
-          </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        <div role="group" aria-label="Rôle" className="flex flex-wrap gap-1.5">
+          <Pill active={!roleFilter} onClick={() => setRoleFilter("")}>
+            Tous
+          </Pill>
+          {GAME_ROLES.map((r) => (
+            <Pill key={r} active={r === roleFilter} onClick={() => setRoleFilter(r)}>
+              {r === "heal" ? "Soins" : ROLE_LABEL[r]}
+            </Pill>
+          ))}
+        </div>
+        <Select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Classe">
+          <option value="">Toutes les classes</option>
+          {gamedata.data?.classes.map((c) => (
+            <option key={c.slug} value={c.slug}>
+              {c.name}
+            </option>
+          ))}
+        </Select>
+        <label className="flex items-center gap-2 text-muted">
+          Niveau ≥
+          <input
+            type="number"
+            min={1}
+            max={60}
+            value={minLevel}
+            onChange={(e) => setMinLevel(Number(e.target.value) || 1)}
+            className="w-16 rounded-md border border-border bg-bg px-2 py-1 text-text"
+          />
+        </label>
+        <span className="ml-auto text-muted">
+          {groups.length} joueur{groups.length > 1 && "s"}
+        </span>
+      </div>
 
+      <div className="grid items-start gap-5 lg:grid-cols-[1fr_300px]">
+        <div className="collection">
           {groups.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted">
-              Aucun personnage pour l'instant : ils arrivent du jeu, via l'addon et le compagnon (voir{" "}
-              <Link to="/profil">ton profil</Link>).
+            <p className="p-5 text-sm text-muted">
+              {characters.data?.length ? (
+                "Aucun personnage ne correspond aux filtres."
+              ) : (
+                <>
+                  Aucun personnage synchronisé. <Link to="/profil">Configurer l’addon et le compagnon</Link>
+                </>
+              )}
             </p>
           ) : (
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted">
-                <tr>
-                  <th className="px-3 py-2">Personnage</th>
-                  <th className="px-3 py-2">Niveau</th>
-                  <th className="px-3 py-2">Rôle</th>
-                  <th className="hidden px-3 py-2 sm:table-cell">Spé</th>
-                  <th className="hidden px-3 py-2 md:table-cell">Joueur</th>
-                  <th className="px-3 py-2 text-right">Alts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map(({ main, alts }) => (
-                  <Fragment key={main.owner.id}>
-                    <CharacterRow character={main} gamedata={gamedata.data}>
-                      {alts.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => toggle(main.owner.id)}
-                          className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:bg-surface-2"
-                          aria-expanded={expanded.has(main.owner.id)}
-                        >
-                          {alts.length} {expanded.has(main.owner.id) ? "▴" : "▾"}
-                        </button>
-                      )}
-                    </CharacterRow>
-                    {expanded.has(main.owner.id) &&
-                      alts.map((alt) => (
-                        <CharacterRow key={alt.id} character={alt} gamedata={gamedata.data} isAlt />
-                      ))}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
+            <>
+              {groups.map(({ main, alts }) => (
+                <Fragment key={main.owner.id}>
+                  <CharacterRow character={main} gamedata={gamedata.data}>
+                    {alts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggle(main.owner.id)}
+                        className="rounded-md border border-border p-2 text-xs text-muted hover:bg-surface-2"
+                        aria-label={`Personnages secondaires de ${main.owner.display_name}`}
+                        aria-expanded={expanded.has(main.owner.id)}
+                      >
+                        {alts.length} {expanded.has(main.owner.id) ? "▴" : "▾"}
+                      </button>
+                    )}
+                  </CharacterRow>
+                  {expanded.has(main.owner.id) &&
+                    alts.map((alt) => (
+                      <CharacterRow key={alt.id} character={alt} gamedata={gamedata.data} isAlt />
+                    ))}
+                </Fragment>
+              ))}
+            </>
           )}
-        </Card>
-
+        </div>
         <Card>
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg">Composition</h2>
-            <div className="flex rounded-md border border-border text-xs">
+            <div className="flex flex-wrap rounded-md border border-border text-xs">
               {COMPOSITION_MODES.map((m) => (
                 <button
                   key={m.value}
                   type="button"
+                  aria-pressed={mode === m.value}
                   onClick={() => setMode(m.value)}
                   className={
                     mode === m.value
@@ -198,36 +191,46 @@ function CharacterRow({
   children?: React.ReactNode;
 }) {
   const playerClass = findClass(gamedata, character.player_class);
+  const professions = character.professions
+    ?.map((p) => gamedata?.professions.find((m) => m.slug === p.profession)?.name ?? p.profession)
+    .join(" · ");
   return (
-    <tr className={isAlt ? "border-t border-border/40 bg-bg/40 text-muted" : "border-t border-border/60"}>
-      <td className="px-3 py-2">
-        <Link to={`/personnages/${character.id}`} className="flex items-center gap-2 hover:text-gold">
-          {isAlt && <span className="ml-3 text-muted">↳</span>}
-          <ClassDot playerClass={playerClass} />
-          <CharacterName name={character.name} surname={character.surname} playerClass={playerClass} />
-        </Link>
-      </td>
-      <td className="px-3 py-2">
-        <LevelBadge level={character.level ?? 1} />
-      </td>
-      <td className="px-3 py-2">
-        <GameRoleTag role={character.main_role} />
-        {character.off_role && (
-          <>
-            <span className="text-muted"> / </span>
-            <GameRoleTag role={character.off_role as GameRole} muted />
-          </>
-        )}
-      </td>
-      <td className="hidden px-3 py-2 text-muted sm:table-cell">
-        {specName(gamedata, character.specialization)}
-      </td>
-      <td className="hidden px-3 py-2 md:table-cell">
+    <div
+      className={
+        isAlt
+          ? "flex flex-wrap items-center gap-3 bg-bg/50 py-3 pl-6 pr-3"
+          : "flex flex-wrap items-center gap-3 p-3 sm:p-4"
+      }
+    >
+      <Link
+        to={`/personnages/${character.id}`}
+        className="group flex min-w-[108px] flex-1 items-center gap-3 text-text"
+      >
+        <Portrait slug={character.player_class} className="size-9" />
+        <div className="min-w-0">
+          <CharacterName
+            name={character.name}
+            surname={character.surname}
+            playerClass={playerClass}
+            className="block text-[15px] group-hover:underline [overflow-wrap:anywhere]"
+          />
+          <p className="text-xs text-muted">
+            {playerClass?.name} · Niv. {character.level ?? 1}
+            {character.specialization && " · " + specName(gamedata, character.specialization)}
+          </p>
+        </div>
+      </Link>
+      <div className="hidden min-w-0 flex-1 text-xs sm:block">
         <Link to={`/membres/${character.owner.id}`} className="text-text hover:text-gold">
           {character.owner.display_name}
         </Link>
-      </td>
-      <td className="px-3 py-2 text-right">{children}</td>
-    </tr>
+        <p className="text-muted">{professions}</p>
+      </div>
+      <div className="grid gap-1">
+        <GameRoleTag role={character.main_role} />
+        {character.off_role && <GameRoleTag role={character.off_role} muted />}
+      </div>
+      {children}
+    </div>
   );
 }

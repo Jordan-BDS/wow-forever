@@ -82,7 +82,7 @@ export function AuctionsPage() {
   };
 
   const houses = data.houses.length > 1 && (
-    <div className="mb-4 flex justify-end">
+    <div className="flex justify-end">
       <label className="flex items-center gap-2 text-sm">
         <span className="text-muted">Hôtel des ventes</span>
         <Select value={data.house} onChange={(e) => change(() => setHouse(e.target.value))}>
@@ -111,8 +111,7 @@ export function AuctionsPage() {
 
   return (
     <>
-      <PageTitle>Hôtel des ventes</PageTitle>
-      {houses}
+      <PageTitle actions={houses}>Hôtel des ventes</PageTitle>
       <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
         <Card className="hidden p-2 lg:block">
           <CategoryTree categories={data.categories} path={path} onPick={pick} />
@@ -150,36 +149,42 @@ export function AuctionsPage() {
                 {data.favorites > 0 ? `★ Mes favoris (${data.favorites})` : "★ Mes favoris"}
               </Pill>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted">Variation depuis</span>
-              {SINCE.map((s) => (
-                <Pill
-                  key={s.value}
-                  active={since === s.value}
-                  onClick={() => change(() => setSince(s.value))}
-                >
-                  {s.label}
-                </Pill>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted">Classer par</span>
-              {SORTS.map((s) => (
-                <Pill
-                  key={s.value}
-                  active={sort === s.value}
-                  // Recliquer le classement retenu revient au tri par nom.
-                  onClick={() =>
-                    change(() => {
-                      setSort(sort === s.value ? "name" : s.value);
-                      setOrder("asc");
-                    })
-                  }
-                >
-                  {s.label}
-                </Pill>
-              ))}
-            </div>
+            <details className="space-y-3 text-sm">
+              <summary className="w-fit py-1.5 text-gold">
+                Tri et variations · {SORTS.find((s) => s.value === sort)?.label ?? "Nom"} ·{" "}
+                {SINCE.find((s) => s.value === since)?.label}
+              </summary>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted">Variation depuis</span>
+                {SINCE.map((s) => (
+                  <Pill
+                    key={s.value}
+                    active={since === s.value}
+                    onClick={() => change(() => setSince(s.value))}
+                  >
+                    {s.label}
+                  </Pill>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted">Classer par</span>
+                {SORTS.map((s) => (
+                  <Pill
+                    key={s.value}
+                    active={sort === s.value}
+                    // Recliquer le classement retenu revient au tri par nom.
+                    onClick={() =>
+                      change(() => {
+                        setSort(sort === s.value ? "name" : s.value);
+                        setOrder("asc");
+                      })
+                    }
+                  >
+                    {s.label}
+                  </Pill>
+                ))}
+              </div>
+            </details>
             <p className="text-xs text-muted">
               {data.house} · dernier scan le {formatDateTime(data.scan.scanned_at)} ({data.scan.items} objets)
               ·{" "}

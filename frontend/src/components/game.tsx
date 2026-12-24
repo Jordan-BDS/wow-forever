@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import clsx from "clsx";
 import type { GameRole, PlayerClass } from "@/api/client";
 import { ROLE_COLOR, ROLE_LABEL } from "@/lib/game";
@@ -57,7 +58,13 @@ export function ClassDot({ playerClass }: { playerClass: PlayerClass | undefined
 
 export function GameRoleTag({ role, muted }: { role: GameRole; muted?: boolean }) {
   return (
-    <span className={clsx("text-xs font-semibold tracking-wide", muted ? "text-muted" : ROLE_COLOR[role])}>
+    <span
+      className={clsx(
+        "inline-flex items-center gap-1 text-xs font-semibold tracking-wide",
+        muted ? "text-muted" : ROLE_COLOR[role],
+      )}
+    >
+      <Icon name={role} size={15} />
       {ROLE_LABEL[role]}
     </span>
   );

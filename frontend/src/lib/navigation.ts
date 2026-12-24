@@ -1,78 +1,81 @@
 import type { SiteRole } from "@/api/client";
+import type { IconName } from "@/components/Icon";
 
 export interface NavTab {
   to: string;
   label: string;
-  /** Réservé au GM. */
+  icon: IconName;
   gmOnly?: boolean;
 }
 
-export interface NavSection {
-  label: string;
-  /** Destination du clic sur l'onglet principal (premier sous-onglet). */
-  to: string;
-  /** Préfixes d'URL qui activent l'onglet. */
-  match: string[];
+export interface NavSection extends NavTab {
   tabs?: NavTab[];
 }
 
-/** Huit onglets : les pages génériques sont regroupées en sections avec des sous-onglets ; Primes et Hôtel des
- * ventes ont leur onglet à eux. */
+const personal: NavTab = { to: "/personnages", label: "Personnages", icon: "group" };
+const profile: NavTab = { to: "/profil", label: "Mon profil", icon: "guild" };
+const tools: NavTab[] = [
+  { to: "/hv", label: "Hôtel des ventes", icon: "coin" },
+  { to: "/crafts", label: "Crafts", icon: "forge" },
+  { to: "/metiers", label: "Métiers", icon: "group" },
+  { to: "/objets", label: "Objets", icon: "book" },
+  { to: "/talents", label: "Talents", icon: "star" },
+  { to: "/recettes", label: "Recettes", icon: "book" },
+];
+
+export const SHORTCUTS = [
+  [personal, "Personnage principal, rerolls et synchronisation"],
+  [tools[0], "Prix, variations, alertes et favoris"],
+  [tools[1], "Demandes de la guilde"],
+  [tools[2], "Trouver un artisan"],
+  [tools[3], "Rechercher dans le catalogue"],
+  [tools[4], "Explorer les arbres de classe"],
+  [tools[5], "Recettes et composants"],
+  [profile, "Compagnon, disponibilités et préférences Discord"],
+] as const;
+
 export const SECTIONS: NavSection[] = [
-  { label: "Accueil", to: "/", match: ["/"] },
-  { label: "Personnages", to: "/personnages", match: ["/personnages"] },
-  { label: "Agenda", to: "/agenda", match: ["/agenda"] },
+  { label: "Accueil", to: "/", icon: "guild" },
+  { label: "Agenda", to: "/agenda", icon: "calendar" },
+  personal,
   {
     label: "Guilde",
     to: "/roster",
-    match: [
-      "/roster",
-      "/membres",
-      "/disponibilites",
-      "/sondages",
-      "/classements",
-      "/wanted",
-      "/guilde",
-      "/tests",
-    ],
+    icon: "guild",
     tabs: [
-      { to: "/roster", label: "Roster" },
-      { to: "/membres", label: "Membres" },
-      { to: "/disponibilites", label: "Disponibilités" },
-      { to: "/sondages", label: "Sondages" },
-      { to: "/classements", label: "Classements" },
-      { to: "/wanted", label: "Wanted" },
-      { to: "/guilde", label: "Paramètres", gmOnly: true },
-      { to: "/tests", label: "Tests en jeu", gmOnly: true },
-    ],
-  },
-  { label: "Primes", to: "/primes", match: ["/primes"] },
-  { label: "Hôtel des ventes", to: "/hv", match: ["/hv"] },
-  {
-    label: "Métiers",
-    to: "/crafts",
-    match: ["/crafts", "/metiers"],
-    tabs: [
-      { to: "/crafts", label: "Crafts" },
-      { to: "/metiers", label: "Métiers de la guilde" },
+      { to: "/roster", label: "Roster", icon: "group" },
+      { to: "/membres", label: "Membres", icon: "group" },
+      { to: "/disponibilites", label: "Disponibilités", icon: "calendar" },
+      { to: "/sondages", label: "Sondages", icon: "vote" },
+      { to: "/classements", label: "Classements", icon: "cup" },
+      { to: "/guilde", label: "Paramètres", icon: "guild", gmOnly: true },
+      { to: "/tests", label: "Tests en jeu", icon: "guild", gmOnly: true },
     ],
   },
   {
-    label: "Données",
-    to: "/objets",
-    match: ["/objets", "/talents", "/recettes"],
+    label: "Primes",
+    to: "/primes",
+    icon: "hunt",
     tabs: [
-      { to: "/objets", label: "Objets" },
-      { to: "/talents", label: "Talents" },
-      { to: "/recettes", label: "Recettes" },
+      { to: "/primes", label: "Contrats", icon: "hunt" },
+      { to: "/wanted", label: "Wanted · points", icon: "swords" },
+      { to: "/primes/comptes", label: "Comptes", icon: "coin" },
     ],
   },
+  { label: "Plus", to: "/plus", icon: "book", tabs: tools },
 ];
 
-export function isSectionActive(section: NavSection, pathname: string): boolean {
-  return section.match.some((prefix) => (prefix === "/" ? pathname === "/" : pathname.startsWith(prefix)));
+export function matchesPage(to: string, pathname: string) {
+  return to === pathname || (to !== "/" && pathname.startsWith(to + "/"));
 }
-
-export function visibleTabs(section: NavSection, role: SiteRole): NavTab[] {
-  return (section.tabs ?? []).filter((tab) => !tab.gmOnly || role === "gm");
+export function isSectionActive(section: NavSection, pathname: string) {
+  return matchesPage(section.to, pathname) || !!section.tabs?.some((t) => matchesPage(t.to, pathname));
+}
+export function currentTab(pathname: string) {
+  return [...SECTIONS.flatMap((s) => s.tabs ?? []), profile, ...SECTIONS]
+    .filter((t) => matchesPage(t.to, pathname))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+}
+export function visibleTabs(section: NavSection, role: SiteRole) {
+  return (section.tabs ?? []).filter((t) => !t.gmOnly || role === "gm");
 }

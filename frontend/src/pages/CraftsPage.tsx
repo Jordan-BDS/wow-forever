@@ -143,16 +143,14 @@ export function CraftsPage() {
       <section>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="text-sm text-muted">Demandes</h2>
-          <div className="nav-scroll ml-auto flex max-w-full overflow-x-auto rounded-md border border-border text-xs">
+          <div className="ml-auto flex flex-wrap gap-1.5">
             {SCOPES.map((s) => (
               <button
                 key={s.value}
                 type="button"
                 onClick={() => setScope(s.value)}
-                className={clsx(
-                  "whitespace-nowrap px-3 py-1.5",
-                  scope === s.value ? "bg-surface-2 text-text" : "text-muted hover:text-text",
-                )}
+                className="option"
+                aria-pressed={scope === s.value}
               >
                 {s.label}
               </button>

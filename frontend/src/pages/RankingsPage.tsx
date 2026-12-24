@@ -1,3 +1,4 @@
+import { WeekWidget } from "@/components/WeekWidget";
 import clsx from "clsx";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -66,6 +67,10 @@ export function RankingsPage() {
         <TitlesRow titles={data.titles} mob={data.mob_of_week.previous} wanted={data.most_wanted} />
       )}
 
+      <details className="mb-6">
+        <summary className="mb-3 text-gold">Course aux titres de cette semaine</summary>
+        <WeekWidget />
+      </details>
       <h2 className="font-display text-lg">Classements</h2>
       <p className="mb-4 text-sm text-muted">
         {periodLabel} · {data.players} joueur{data.players > 1 ? "s" : ""}, {data.characters} personnage

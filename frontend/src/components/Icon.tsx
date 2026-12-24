@@ -1,0 +1,48 @@
+const paths = {
+  calendar:
+    "M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5ZM7 3V7M17 3V7M3 10H21M7 14H8M12 14H13M7 17H8",
+  next: "M9 5L16 12L9 19",
+  back: "M19 12H4M10 6L4 12L10 18",
+  down: "M6 9L12 15L18 9",
+  arrow: "M4 12H20M14 6L20 12L14 18",
+  swords:
+    "M17 14L6 3H3V6L14 17M13 19L19 13M16 16L21 21M20 22L22 20M7 14L4 17M5 13L11 19M8 16L3 21M2 20L4 22M14 7L18 3H21V6L17 10",
+  guild: "M4 3Q12 6 20 3V14L12 21L4 14ZM12 8L13.5 11L16.5 12L13.5 13L12 16L10.5 13L7.5 12L10.5 11Z",
+  group:
+    "M15 21V19Q15 15 9 15Q3 15 3 19V21M13 8A4 4 0 1 1 5 8A4 4 0 1 1 13 8M16 4Q22 7 16 12M17 15Q22 16 21 21",
+  tank: "M12 2L21 6L20 14L17 18L12 22L7 18L4 14L3 6ZM12 6V17",
+  heal: "M9 3H15V9H21V15H15V21H9V15H3V9H9Z",
+  dps: "M7 14L18 3H21V6L10 17M5 12L12 19M8 16L3 21M2 20L4 22",
+  accept: "M8 12L11 15L17 9M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12",
+  check: "M4 13L9 18L20 6",
+  plus: "M4 12H20M12 4V20",
+  clock: "M12 7V12L16 14M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12",
+  hunt: "M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12M12 2V7M2 12H7M12 17V22M17 12H22M13 12A1 1 0 1 0 11 12A1 1 0 1 0 13 12",
+  cup: "M7 3H17V9Q17 15 12 15Q7 15 7 9ZM7 5H3Q3 12 8 12M17 5H21Q21 12 16 12M12 15V19M7 21H17M9 20H15",
+  vote: "M6 3H18Q20 3 20 5V19Q20 21 18 21H6Q4 21 4 19V5Q4 3 6 3ZM8 8L10 10L15 6M8 14H16M8 17H13",
+  coin: "M5 11V17C5 21 21 21 21 17V12C21 8 5 8 5 12C5 16 21 16 21 12M3 8C2 4 12 3 16 5M9 15V19M16 15V19",
+  forge: "M4 4L9 2L18 11L20 10L23 13L17 19L14 16L15 14L12 11L4 20L2 18L10 9ZM6 6L10 3",
+  book: "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+  star: "M12 2L15 8.5L22 9.5L17 14L18.2 21L12 18L5.8 21L7 14L2 9.5L9 8.5Z",
+};
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

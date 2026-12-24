@@ -5,7 +5,7 @@ export const GAME_ROLES: GameRole[] = ["tank", "heal", "dps"];
 export const ROLE_LABEL: Record<GameRole, string> = { tank: "Tank", heal: "Heal", dps: "DPS" };
 
 export const ROLE_COLOR: Record<GameRole, string> = {
-  tank: "text-alliance",
+  tank: "text-[#83c4fa]",
   heal: "text-success",
   dps: "text-danger",
 };
