@@ -403,14 +403,17 @@ def import_code(user, code: str, *, source: str, device: CompanionDevice | None 
         else:
             snapshot = _process_character(batch, raw, summary)
         summary[snapshot.status] += 1
-    batch.summary = summary
-    batch.save(update_fields=["summary"])
     character_services.ensure_owner_has_main(user)
     if not refusal:
+        from apps.crafting.workshop import import_actions
+
         from . import bounties, trades  # import local : bounties.py lit ce module par wanted.py
 
         bounties.import_posted(payload.get("bounties"), user=user)
+        import_actions(user, payload.get("crafts"), summary)
         trades.import_trades(user, payload.get("install"), payload.get("trades"))
+    batch.summary = summary
+    batch.save(update_fields=["summary"])
     return batch
 
 
@@ -602,12 +605,21 @@ def _apply_professions(character: Character, professions) -> int:
             continue
         skill = entry.get("skill")
         skill = max(1, min(int(skill), Profession.MAX_SKILL)) if isinstance(skill, int) else 1
-        CharacterProfession.objects.update_or_create(
+        profession_link, _ = CharacterProfession.objects.update_or_create(
             character=character, profession=profession, defaults={"skill": skill}
         )
         kept.append(profession.pk)
         recipes = entry.get("recipes")
         if isinstance(recipes, list):
+            ts = entry.get("read_at")
+            if type(ts) is int and 0 < ts <= int(timezone.now().timestamp()) + 300:
+                read_at = datetime.fromtimestamp(ts, UTC)
+                if profession_link.recipes_read_at and read_at < profession_link.recipes_read_at:
+                    continue
+                profession_link.recipes_read_at = read_at
+            else:
+                profession_link.recipes_read_at = None
+            profession_link.save(update_fields=["recipes_read_at"])
             wanted = set(
                 Recipe.objects.filter(
                     profession=profession, id__in=[r for r in recipes if isinstance(r, int)]

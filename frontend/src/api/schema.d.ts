@@ -420,7 +420,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Le crafteur rend une demande prise en charge : elle redevient ouverte. */
+        /** @description Demandes de craft : création par tout membre ; prise, livraison et annulation selon le rôle. */
         post: operations["craft_requests_release_create"];
         delete?: never;
         options?: never;
@@ -1595,18 +1595,27 @@ export interface components {
             device: components["schemas"]["CompanionDevice"];
             last_import: components["schemas"]["ImportBatch"] | null;
         };
+        Component: {
+            item_id: number;
+            name: string;
+            count: number;
+            supplied: number | null;
+            remaining: number | null;
+        };
         CraftRequest: {
             readonly id: number;
             readonly requester: components["schemas"]["Owner"];
+            readonly recipient: components["schemas"]["CrafterCharacter"] | null;
+            readonly components: components["schemas"]["Component"][];
             readonly recipe: components["schemas"]["Recipe"];
             /** Quantité */
             quantity?: number;
-            readonly target_character: components["schemas"]["CrafterCharacter"];
+            readonly target_character: components["schemas"]["CrafterCharacter"] | null;
             /** @default none */
             materials: components["schemas"]["MaterialsEnum"];
             note?: string;
             readonly status: components["schemas"]["CraftStatusEnum"];
-            readonly crafter: components["schemas"]["CrafterCharacter"];
+            readonly crafter: components["schemas"]["CrafterCharacter"] | null;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
@@ -1617,6 +1626,10 @@ export interface components {
             readonly delivered_at: string | null;
         };
         CraftRequestRequest: {
+            recipient_id?: number | null;
+            supplied?: {
+                [key: string]: number;
+            };
             /**
              * Format: int64
              * @description ID du sort de fabrication
@@ -4792,10 +4805,15 @@ export interface operations {
     recipes_list: {
         parameters: {
             query?: {
+                coverage?: "missing" | "unknown";
                 /** @description Seulement les recettes connues par au moins un perso. */
                 known?: boolean;
+                /** @description Début de la page de 300 recettes */
+                offset?: number;
                 profession?: string;
                 q?: string;
+                /** @description Identifiant du sort de fabrication */
+                recipe?: number;
             };
             header?: never;
             path?: never;

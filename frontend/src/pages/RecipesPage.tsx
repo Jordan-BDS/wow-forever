@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { api } from "@/api/client";
+import { api, type RecipeIndex } from "@/api/client";
 import { unwrap, useGameData } from "@/api/hooks";
 import { ClassDot, ClassName } from "@/components/game";
-import { Card, Input, PageTitle, Select, Spinner } from "@/components/ui";
+import { Button, Card, Input, PageTitle, Select, Spinner } from "@/components/ui";
 import { WowheadLink } from "@/components/wowhead";
 import { findClass } from "@/lib/game";
 import { useWowheadTooltips } from "@/lib/wowhead";
@@ -14,19 +14,34 @@ export function RecipesPage() {
   const gamedata = useGameData();
   const [query, setQuery] = useState("");
   const [profession, setProfession] = useState("");
+  const [coverage, setCoverage] = useState<"" | "missing" | "unknown">("");
   const [q, setQ] = useState("");
   useEffect(() => {
     const id = window.setTimeout(() => setQ(query.trim()), 250);
     return () => window.clearTimeout(id);
   }, [query]);
 
-  const recipes = useQuery({
-    queryKey: ["recipes", "catalogue", q, profession],
-    queryFn: () =>
-      unwrap(api.GET("/api/recipes/", { params: { query: { q, profession: profession || undefined } } })),
-    enabled: q.length >= 2 || profession !== "",
-    placeholderData: (previous) => previous,
+  const recipes = useInfiniteQuery({
+    queryKey: ["recipes", "catalogue", q, profession, coverage],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/recipes/", {
+          params: {
+            query: {
+              q,
+              profession: profession || undefined,
+              coverage: coverage || undefined,
+              offset: pageParam,
+            },
+          },
+        }),
+      ),
+    getNextPageParam: (last: RecipeIndex[], _, offset) =>
+      last.length === 300 ? offset + last.length : undefined,
+    enabled: q.length >= 2 || profession !== "" || !!coverage,
   });
+  const rows = recipes.data?.pages.flat() ?? [];
   useWowheadTooltips([recipes.data]);
 
   return (
@@ -48,21 +63,39 @@ export function RecipesPage() {
             ))}
           </Select>
         </label>
+        <label className="text-sm">
+          <span className="text-muted">Couverture de la guilde</span>
+          <Select
+            className="block w-full"
+            value={coverage}
+            onChange={(e) => setCoverage(e.target.value as typeof coverage)}
+          >
+            <option value="">Toutes</option>
+            <option value="missing">Manquantes</option>
+            <option value="unknown">À vérifier</option>
+          </Select>
+        </label>
       </Card>
+      {coverage && (
+        <p className="mb-3 text-sm text-muted">
+          {coverage === "unknown"
+            ? "Un relevé manque, date de plus de 14 jours ou aucun artisan n’est recensé."
+            : "Aucun artisan ne connaît ces recettes d’après les relevés des 14 derniers jours."}
+        </p>
+      )}
       {!recipes.data && !recipes.isFetching && (
         <p className="text-sm text-muted">
-          Tape au moins deux lettres ou choisis un métier. Pour commander un craft, passe par l'onglet
-          Métiers.
+          Tape au moins deux lettres, choisis un métier ou filtre les recettes manquantes.
         </p>
       )}
       {recipes.isFetching && !recipes.data && <Spinner />}
       {recipes.data && (
         <Card className="p-0">
-          {recipes.data.length === 0 ? (
+          {rows.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted">Aucune recette.</p>
           ) : (
             <ul className="divide-y divide-border/60 text-sm">
-              {recipes.data.map((recipe) => (
+              {rows.map((recipe) => (
                 <li key={recipe.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                   <img
                     src={recipe.icon_url}
@@ -88,7 +121,7 @@ export function RecipesPage() {
                   </div>
                   <div className="flex flex-wrap gap-2 text-xs">
                     {recipe.crafters.length === 0 ? (
-                      <span className="text-muted">personne ne la connaît</span>
+                      <span className="text-muted">Aucun artisan recensé</span>
                     ) : (
                       recipe.crafters.map((c) => (
                         <Link
@@ -105,9 +138,19 @@ export function RecipesPage() {
                       ))
                     )}
                   </div>
+                  <Link className="option text-sm" to={`/crafts?recette=${recipe.id}`}>
+                    Demander
+                  </Link>
                 </li>
               ))}
             </ul>
+          )}
+          {recipes.hasNextPage && (
+            <div className="p-3 text-center">
+              <Button disabled={recipes.isFetchingNextPage} onClick={() => recipes.fetchNextPage()}>
+                {recipes.isFetchingNextPage ? "Chargement…" : "Voir plus de recettes"}
+              </Button>
+            </div>
           )}
         </Card>
       )}

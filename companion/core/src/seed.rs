@@ -310,6 +310,10 @@ pub fn complete_file(path: &Path, state: &SiteState, now: i64) -> Result<Complet
     }
     complete_wanted(db, &state.wanted, now);
     complete_bounties(db, &state.bounties);
+    // Ne jamais remplacer la file locale (craftQueue) : l'addon la rapproche des accusés au login.
+    if let Some(workshop) = state.workshop.as_ref().and_then(from_json) {
+        db.set("workshop", workshop);
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -326,6 +330,35 @@ pub fn complete_file(path: &Path, state: &SiteState, now: i64) -> Result<Complet
 mod tests {
     use super::*;
     use crate::luatable::parse_file;
+
+    #[test]
+    fn workshop_replaced_without_overwriting_local_actions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("WoWForeverGuilde.lua");
+        fs::write(
+            &path,
+            r#"WoWForeverGuildeDB = { ["craftQueue"] = { ["local"] = 3 } }"#,
+        )
+        .unwrap();
+        let mut data = state();
+        data.workshop = Some(serde_json::json!({
+            "account": 2, "orders": [{"note": "Banque d’Orgrimmar", "supplied": {"42": 6}}],
+            "recipes": [{"id": 123, "reagents": [{"item_id": 42, "count": 8}]}]
+        }));
+        complete_file(&path, &data, 1764200100).unwrap();
+        let read = parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
+        let Value::Table(db) = &read[0].1 else {
+            panic!()
+        };
+        assert_eq!(
+            db.get("workshop"),
+            from_json(data.workshop.as_ref().unwrap()).as_ref()
+        );
+        assert_eq!(
+            db.get_table("craftQueue").unwrap().get_num("local"),
+            Some(3.0)
+        );
+    }
 
     const EXISTING: &str = r#"
 WoWForeverGuildeDB = {

@@ -1,4 +1,4 @@
--- Fenêtre /mf à six onglets, dialogues et annonces. Les écrans sont construits à la demande.
+-- Fenêtre /mf, dialogues et annonces. Les écrans sont construits à la demande.
 -- Conserver les modules existants : le client ne relit le .toc qu’au lancement du jeu.
 local ADDON, ns = ...
 
@@ -33,7 +33,7 @@ local ART = "Interface\\AddOns\\" .. ADDON .. "\\Feralas"
 UI.ArtPath = ART
 UI.HasArt = not ns.VersionNewer("0.8.0", ns.TOC_VERSION)
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ICONS = { history = 0, roster = 1, wanted = 2, bounties = 3, collect = 4, settings = 5,
+local ICONS = { history = 0, roster = 1, workshop = 16, wanted = 2, bounties = 3, collect = 4, settings = 5,
   pin = 6, swords = 7, chat = 8, arrow = 9, check = 10, plus = 11, ice = 12, shield = 13,
   leaf = 14, bow = 15, flame = 16, star = 17, up = 18, horn = 19 }
 local GOLD, SOFT = { 1, .82, .48 }, { .76, .82, .81 }

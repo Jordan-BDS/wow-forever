@@ -93,7 +93,7 @@ class TestLoading:
         ns = lua.globals()._NS
         names = sorted(ns.collectors[i].name for i in range(1, len(ns.collectors) + 1))
         assert names == sorted(
-            ["identity", "gear", "talents", "professions", "reputation", "attunements", "lockouts", "pvp", "pve", "kills", "gathering", "quests", "deaths", "levels", "trades", "positions", "wanted", "bounties", "mapui", "nameplates"]
+            ["identity", "gear", "talents", "professions", "reputation", "attunements", "lockouts", "pvp", "pve", "kills", "gathering", "quests", "deaths", "levels", "trades", "positions", "wanted", "bounties", "mapui", "nameplates", "workshop"]
         )  # fmt: skip
         assert lua.globals().SlashCmdList.WOWFOREVERGUILDE is not None
         # Icône de la guilde (portrait de Samwise, « Temp ») sur les fenêtres et dans la liste des addons.
@@ -522,9 +522,9 @@ class TestSession:
         assert panel.status.shown is True and export.shown is False
         panel.status.exportButton.scripts.OnClick(panel.status.exportButton)
         assert export.shown is True and panel.status.shown is False
-        # Six onglets et les deux outils déplacés dans Réglages.
-        labels = ("Historique", "Guilde", "Wanted", "Primes", "Collecte", "Réglages")
-        assert len(list(window.tabs.keys())) == 6 and all(tab(label) for label in labels)
+        # Sept onglets et les deux outils déplacés dans Réglages.
+        labels = ("Historique", "Guilde", "Métiers", "Wanted", "Primes", "Collecte", "Réglages")
+        assert len(list(window.tabs.keys())) == len(labels) and all(tab(label) for label in labels)
         assert not window.sections.shown
         tab("Réglages").scripts.OnClick()
         assert window.sections.shown and window.tabs.settings.fresh

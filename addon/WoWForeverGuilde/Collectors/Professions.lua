@@ -94,9 +94,11 @@ end
 
 --- Recettes de la fenêtre ouverte par l'API Classic : la liste mêle en-têtes et recettes, et le sort de chaque
 --- recette est dans son lien « |Henchant:ID| ». Fenêtre de métier (cuisine, forge…) ou d'enchantement (Craft).
-local function classicRecipes()
+local function classicRecipes(craft)
   local num, info, link
-  if GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillRecipeLink then
+  if craft and GetNumCrafts and GetCraftInfo and GetCraftRecipeLink then
+    num, info, link = GetNumCrafts, GetCraftInfo, GetCraftRecipeLink
+  elseif GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillRecipeLink then
     num, info, link = GetNumTradeSkills, GetTradeSkillInfo, GetTradeSkillRecipeLink
   elseif GetNumCrafts and GetCraftInfo and GetCraftRecipeLink then
     num, info, link = GetNumCrafts, GetCraftInfo, GetCraftRecipeLink
@@ -117,7 +119,16 @@ end
 --- Ligne de la fenêtre ouverte : { professionID, professionName, skillLevel, maxSkillLevel, parentProfessionID }
 --- et la fiche d'extension, par l'API moderne puis Classic (nom et compétence seulement : la ligne se retrouve par
 --- le nom parmi les métiers connus).
-local function openLine(char)
+local function openLine(char, craft)
+  if craft and GetCraftDisplaySkillLine then
+    local name, skill, max = GetCraftDisplaySkillLine()
+    name = ns.plain(name)
+    for _, prof in pairs(char.professions or {}) do
+      if name and prof.name == name then
+        return { professionID = prof.line or prof.id, professionName = name, skillLevel = skill, maxSkillLevel = max }
+      end
+    end
+  end
   local ui = C_TradeSkillUI
   local base = ui and ui.GetBaseProfessionInfo and ui.GetBaseProfessionInfo()
   local child = ui and ui.GetChildProfessionInfo and ui.GetChildProfessionInfo()
@@ -145,9 +156,9 @@ local emptyReported = {}
 local NO_RECIPES = { [356] = true, [182] = true, [393] = true } -- Pêche, Herboristerie, Dépeçage
 
 --- Fenêtre d'un métier ouverte : liste des recettes apprises.
-local function scanOpen(char)
+local function scanOpen(char, craft)
   if C_TradeSkillUI and C_TradeSkillUI.IsTradeSkillLinked and C_TradeSkillUI.IsTradeSkillLinked() then return end -- métier d'un autre
-  local info, child = openLine(char)
+  local info, child = openLine(char, craft)
   local id = info and ns.plain(info.professionID)
   if type(id) ~= "number" or id <= 0 then return end
   local parent = positive(info.parentProfessionID, nil) or parentLine(id)
@@ -156,9 +167,11 @@ local function scanOpen(char)
   -- La ligne d'extension porte la compétence ; la mère parfois 0 sur une base moderne.
   prof.skill = positive(child and child.skillLevel, positive(info.skillLevel, prof.skill))
   prof.max = positive(child and child.maxSkillLevel, positive(info.maxSkillLevel, prof.max))
-  local recipes, api = modernRecipes()
+  local recipes, api
+  if craft then recipes, api = classicRecipes(true) end
+  if not recipes then recipes, api = modernRecipes() end
   if not recipes or #recipes == 0 then
-    local fallback, fallbackApi = classicRecipes()
+    local fallback, fallbackApi = classicRecipes(craft)
     if fallback and (#fallback > 0 or not recipes) then recipes, api = fallback, fallbackApi end
   end
   if not recipes then
@@ -172,7 +185,7 @@ local function scanOpen(char)
       emptyReported[parent] = true
       ns.Store.LogError("professions.recipes", string.format(ns.L.RECIPES_EMPTY, prof.name or tostring(id), api))
     end
-    prof.read_at = ns.now()
+    if not prof.recipes then prof.read_at = ns.now() end
     return
   end
   table.sort(recipes)
@@ -235,7 +248,9 @@ ns.RegisterCollector({
   end,
   onEvent = function(char, event)
     if event ~= "SKILL_LINES_CHANGED" then
-      ns.Debounce("professions:open", 1, function() ns.Safe("professions.open", scanOpen, char) end)
+      local craft = GetCraftDisplaySkillLine and GetNumCrafts and GetCraftInfo and GetCraftRecipeLink
+        and (event == "CRAFT_SHOW" or event == "CRAFT_UPDATE")
+      ns.Debounce("professions:open", 1, function() ns.Safe("professions.open", scanOpen, char, craft) end)
     end
   end,
   status = function(char)

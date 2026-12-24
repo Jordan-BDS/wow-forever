@@ -273,6 +273,9 @@ class RecipeListView(ListAPIView):
         parameters=[
             OpenApiParameter("profession", str),
             OpenApiParameter("q", str),
+            OpenApiParameter("recipe", int, description="Identifiant du sort de fabrication"),
+            OpenApiParameter("coverage", str, enum=["missing", "unknown"]),
+            OpenApiParameter("offset", int, description="Début de la page de 300 recettes"),
             OpenApiParameter(
                 "known", bool, description="Seulement les recettes connues par au moins un perso."
             ),
@@ -292,6 +295,20 @@ class RecipeListView(ListAPIView):
         )
         if params.get("known") in ("1", "true"):
             queryset = queryset.filter(known_by__character__owner__is_active=True).distinct()
+        if params.get("recipe"):
+            recipe_id = serializers.IntegerField(min_value=1, max_value=2147483647).run_validation(
+                params["recipe"]
+            )
+            queryset = queryset.filter(pk=recipe_id)
+        if params.get("coverage") in ("missing", "unknown"):
+            from apps.crafting.workshop import complete_professions
+
+            complete = complete_professions()
+            queryset = queryset.exclude(known_by__character__owner__is_active=True)
+            if params["coverage"] == "missing":
+                queryset = queryset.filter(profession_id__in=complete)
+            else:
+                queryset = queryset.exclude(profession_id__in=complete)
         if profession := params.get("profession"):
             queryset = queryset.filter(profession__slug=profession)
         if query := params.get("q", "").strip():
@@ -300,7 +317,10 @@ class RecipeListView(ListAPIView):
                 | Q(product__name__icontains=query)
                 | Q(product__name_en__icontains=query)
             )
-        return queryset[: MAX_RESULTS * 10]
+        offset = serializers.IntegerField(min_value=0, max_value=2147483647).run_validation(
+            params.get("offset", 0)
+        )
+        return queryset.order_by("profession", "min_skill", "name", "pk")[offset : offset + MAX_RESULTS * 10]
 
 
 class ImportRunSerializer(serializers.ModelSerializer):

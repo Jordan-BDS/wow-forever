@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Manuel Feralas
-## Notes: Addon de la guilde Manuel Feralas : progression, carte de guilde, annonces de mort, Wanted. /mf en jeu.
+## Notes: Manuel Feralas · progression, carte de guilde, métiers, demandes de craft, Wanted et primes. /mf en jeu.
 ## Author: WoW Forever
-## Version: 0.8.1
+## Version: 0.9.0
 ## IconTexture: Interface\AddOns\WoWForeverGuilde\Samwise
 ## SavedVariables: WoWForeverGuildeDB
 ## X-Category: Guild
@@ -47,6 +47,8 @@ AuctionScan.lua
 UI.lua
 MapUI.lua
 RosterUI.lua
+Workshop.lua
+WorkshopUI.lua
 WantedUI.lua
 BountiesUI.lua
 NameplateUI.lua

@@ -105,6 +105,15 @@ seul. Cahier des charges, étape 11.
   / 30 jours / tout). Favoris : chacun suit les objets qu'il veut (étoile à côté de
   « Historique », 500 au plus) et le filtre « Mes favoris » ne montre qu'eux, ceux qui n'ont plus d'enchère compris.
   Notre addon n'intervient pas.
+- **Métiers et commandes (0.9.0)**. Appliquer les migrations Django (`uv run python manage.py migrate`) et
+  charger le catalogue avec `import_gamedata` s'il est vide. Mettre à jour le compagnon et l'addon, puis utiliser
+  « Compléter depuis le site » avec le jeu fermé. Ouvrir chaque métier en jeu pour relever les recettes connues.
+  Dans `/mf metiers`, « Manquante » signifie qu'aucun artisan connu ne possède la recette et que tous les
+  relevés du métier ont au plus 14 jours. Sinon, une recette sans artisan reste « À vérifier ».
+  Le nombre d'objets demandés est arrondi au lot supérieur pour calculer les composants. Les sacs sont lus
+  localement, hors banque. Seules les quantités promises accompagnent la demande. Le compagnon transmet
+  les actions après un `/reload` ou une déconnexion. Le retour du site, jeu fermé, réconcilie les actions
+  avec les commandes de la guilde. Les refus sont visibles dans « Demandes ».
 - **Tests hors du jeu** : l'addon tourne dans un environnement WoW simulé (`backend/apps/gamesync/wow_stub.lua`)
   via `lupa` (Lua 5.1, comme le client) : `cd backend && uv run pytest apps/gamesync/test_addon.py`. Une session
   complète y est jouée et le code produit est décodé puis importé par le site.

@@ -33,6 +33,10 @@ pub struct Summary {
     pub refused: u32,
     #[serde(default)]
     pub new_recipes: u32,
+    #[serde(default)]
+    pub craft_actions: u32,
+    #[serde(default)]
+    pub craft_errors: u32,
 }
 
 impl Summary {
@@ -69,6 +73,20 @@ impl Summary {
                 self.new_recipes,
                 "nouvelle recette",
                 "nouvelles recettes",
+            ));
+        }
+        if self.craft_actions > 0 {
+            parts.push(plural(
+                self.craft_actions,
+                "action de craft validée",
+                "actions de craft validées",
+            ));
+        }
+        if self.craft_errors > 0 {
+            parts.push(plural(
+                self.craft_errors,
+                "action de craft refusée",
+                "actions de craft refusées",
             ));
         }
         if parts.is_empty() {
@@ -210,6 +228,9 @@ pub struct SiteState {
     pub wanted: Vec<StateWanted>,
     #[serde(default)]
     pub bounties: Vec<StateBounty>,
+    /// Catalogue, commandes et accusés. Absent sur les anciennes versions du site.
+    #[serde(default)]
+    pub workshop: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]

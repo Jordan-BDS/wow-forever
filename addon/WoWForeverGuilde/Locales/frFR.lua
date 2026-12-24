@@ -350,6 +350,11 @@ ns.L = setmetatable({
 -- son lancement, un fichier ajouté ne serait pas chargé après une mise à jour suivie d'un simple /reload.
 -- Un test refuse une version du code sans notes : en écrire à chaque version.
 ns.CHANGELOG = {
+  { version = "0.9.0", notes = {
+    "Métiers (/mf metiers) : recettes, artisans, manquantes et demandes. Ouvre chaque métier pour actualiser ses recettes.",
+    "Consulte les sacs, choisis ce que tu fournis et vérifie ta commande. Le compagnon l'envoie au /reload ou à la déconnexion.",
+    "Pour recevoir le catalogue et les confirmations, ferme WoW et utilise « Compléter depuis le site » dans le compagnon à jour.",
+  } },
   { version = "0.8.1", notes = {
     "Clic droit sur le portrait d’un joueur adverse, puis Prime. Vérifie la cible, choisis l’or par kill et ajoute un mot pour la guilde.",
     "Le mot accompagne la prime dans l’info-bulle de la liste et de la carte. Le compagnon le synchronise avec le site.",

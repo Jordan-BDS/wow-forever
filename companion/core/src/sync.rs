@@ -131,7 +131,7 @@ pub fn pull_with(
             }
         }
     };
-    if state.characters.is_empty() {
+    if state.characters.is_empty() && state.workshop.is_none() {
         return PullOutcome::Nothing {
             reason: "aucun personnage connu du site".into(),
         };

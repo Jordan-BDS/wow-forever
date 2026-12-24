@@ -419,12 +419,21 @@ def craft_url(craft) -> str:
 
 
 def craft_requested(craft) -> list[Notification]:
+    from apps.crafting.materials import requirements
+
     label = f"**{craft.quantity} × {craft.recipe.name}**"
+    missing = [f"{r['remaining']} × {r['name']}" for r in requirements(craft) if r["remaining"]]
+    details = f" · pour {craft.recipient.full_name}" if craft.recipient else ""
+    if missing:
+        details += "\nÀ fournir par l'artisan · " + ", ".join(missing)[:900]
+    else:
+        details += "\n" + craft.get_materials_display()
     created = [
         notify_channel(
             NotificationKind.CRAFT_REQUEST,
             f"🔨 {craft.recipe.profession.name} : {label} pour {craft.requester.display_name}"
             + (f" (cible : {craft.target_character.name})" if craft.target_character else "")
+            + details
             + f"\n{craft_url(craft)}",
         )
     ]
@@ -433,7 +442,7 @@ def craft_requested(craft) -> list[Notification]:
             craft.target_character.owner,
             NotificationKind.CRAFT_REQUEST,
             f"🔨 {craft.requester.display_name} te demande {label} avec {craft.target_character.name}.\n"
-            f"{craft_url(craft)}",
+            f"{details}\n{craft_url(craft)}",
         )
         if dm:
             created.append(dm)

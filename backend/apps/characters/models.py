@@ -82,6 +82,7 @@ class Character(models.Model):
 
 
 class CharacterProfession(models.Model):
+    recipes_read_at = models.DateTimeField("Dernier relevé des recettes", null=True, blank=True)
     character = models.ForeignKey(Character, on_delete=models.CASCADE, related_name="professions")
     profession = models.ForeignKey(Profession, on_delete=models.PROTECT, verbose_name="Métier")
     skill = models.PositiveSmallIntegerField("Compétence", default=1)

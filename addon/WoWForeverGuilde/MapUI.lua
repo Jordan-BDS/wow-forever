@@ -239,9 +239,9 @@ function MapUI.Invite(peer)
   if api and name then pcall(api, name) end
 end
 
-function MapUI.Whisper(peer)
+function MapUI.Whisper(peer, draft)
   local name = peer.sender or peer.name
-  if ChatFrame_OpenChat and name then ChatFrame_OpenChat("/w " .. name .. " ", DEFAULT_CHAT_FRAME) end
+  if ChatFrame_OpenChat and name then ChatFrame_OpenChat("/w " .. name .. " " .. (draft or ""), DEFAULT_CHAT_FRAME) end
 end
 
 local function buildMenu()

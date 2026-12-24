@@ -574,6 +574,8 @@ def companion_state(user) -> dict:
         )
         kept.extend(s.pk for s in merged.sources)
     CharacterSnapshot.objects.filter(pk__in=kept, kept=False).update(kept=True)
+    from apps.crafting.workshop import guild_workshop
+
     from .bounties import companion_bounties  # imports locaux : ces modules lisent celui-ci
     from .wanted import companion_wanted
 
@@ -583,6 +585,7 @@ def companion_state(user) -> dict:
         "characters": characters,
         "wanted": companion_wanted(),
         "bounties": companion_bounties(user),
+        "workshop": guild_workshop(user),
     }
 
 

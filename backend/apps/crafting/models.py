@@ -23,6 +23,11 @@ class CraftRequest(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="craft_requests"
     )
     recipe = models.ForeignKey(Recipe, on_delete=models.PROTECT, related_name="craft_requests")
+    recipient = models.ForeignKey(
+        Character, on_delete=models.SET_NULL, null=True, blank=True, related_name="craft_deliveries"
+    )
+    # Clé = identifiant d'objet. NULL conserve les anciennes demandes sans répartition.
+    supplied = models.JSONField("Quantités promises", null=True, blank=True)
     quantity = models.PositiveSmallIntegerField("Quantité", default=1)
     target_character = models.ForeignKey(
         Character,
@@ -55,3 +60,18 @@ class CraftRequest(models.Model):
     @property
     def is_active(self) -> bool:
         return self.status in (CraftStatus.OPEN, CraftStatus.TAKEN)
+
+
+class WorkshopReceipt(models.Model):
+    """Accusé durable d'une action de l'addon, indépendant de l'empreinte de l'export."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    key = models.CharField(max_length=96)
+    craft = models.ForeignKey(CraftRequest, on_delete=models.SET_NULL, null=True)
+    error = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "key"], name="unique_workshop_action")]
+
+    def __str__(self):
+        return self.key

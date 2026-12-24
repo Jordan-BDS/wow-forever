@@ -1761,7 +1761,7 @@
         "/api/craft-requests/{id}/release/": {
             "post": {
                 "operationId": "craft_requests_release_create",
-                "description": "Le crafteur rend une demande prise en charge : elle redevient ouverte.",
+                "description": "Demandes de craft : création par tout membre ; prise, livraison et annulation selon le rôle.",
                 "parameters": [
                     {
                         "in": "path",
@@ -3381,11 +3381,30 @@
                 "parameters": [
                     {
                         "in": "query",
+                        "name": "coverage",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "missing",
+                                "unknown"
+                            ]
+                        }
+                    },
+                    {
+                        "in": "query",
                         "name": "known",
                         "schema": {
                             "type": "boolean"
                         },
                         "description": "Seulement les recettes connues par au moins un perso."
+                    },
+                    {
+                        "in": "query",
+                        "name": "offset",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Début de la page de 300 recettes"
                     },
                     {
                         "in": "query",
@@ -3400,6 +3419,14 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "in": "query",
+                        "name": "recipe",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Identifiant du sort de fabrication"
                     }
                 ],
                 "tags": [
@@ -3621,6 +3648,14 @@
                             "type": "string"
                         },
                         "description": "hôtel (défaut : le dernier scanné)"
+                    },
+                    {
+                        "in": "query",
+                        "name": "order",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "asc ou desc, pour les tris name, price et listed"
                     },
                     {
                         "in": "query",
@@ -5336,6 +5371,35 @@
                     "last_import"
                 ]
             },
+            "Component": {
+                "type": "object",
+                "properties": {
+                    "item_id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "count": {
+                        "type": "integer"
+                    },
+                    "supplied": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "remaining": {
+                        "type": "integer",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "count",
+                    "item_id",
+                    "name",
+                    "remaining",
+                    "supplied"
+                ]
+            },
             "CraftRequest": {
                 "type": "object",
                 "properties": {
@@ -5349,6 +5413,22 @@
                                 "$ref": "#/components/schemas/Owner"
                             }
                         ],
+                        "readOnly": true
+                    },
+                    "recipient": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/CrafterCharacter"
+                            }
+                        ],
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "components": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Component"
+                        },
                         "readOnly": true
                     },
                     "recipe": {
@@ -5371,7 +5451,8 @@
                                 "$ref": "#/components/schemas/CrafterCharacter"
                             }
                         ],
-                        "readOnly": true
+                        "readOnly": true,
+                        "nullable": true
                     },
                     "materials": {
                         "allOf": [
@@ -5399,7 +5480,8 @@
                                 "$ref": "#/components/schemas/CrafterCharacter"
                             }
                         ],
-                        "readOnly": true
+                        "readOnly": true,
+                        "nullable": true
                     },
                     "created_at": {
                         "type": "string",
@@ -5425,11 +5507,13 @@
                     }
                 },
                 "required": [
+                    "components",
                     "crafter",
                     "created_at",
                     "delivered_at",
                     "id",
                     "recipe",
+                    "recipient",
                     "requester",
                     "status",
                     "taken_at",
@@ -5440,6 +5524,19 @@
             "CraftRequestRequest": {
                 "type": "object",
                 "properties": {
+                    "recipient_id": {
+                        "type": "integer",
+                        "writeOnly": true,
+                        "nullable": true
+                    },
+                    "supplied": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "writeOnly": true
+                    },
                     "recipe_id": {
                         "type": "integer",
                         "maximum": 9223372036854775807,

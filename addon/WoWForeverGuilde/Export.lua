@@ -105,6 +105,7 @@ function Export.BuildPayload(db, ts)
     exported_at = ts or ns.now(),
     client = clientInfo(),
     characters = characters,
+    crafts = ns.Workshop and ns.Workshop.Export() or nil,
     bounties = ns.Bounties and ns.Bounties.Export() or nil, -- primes posées en jeu, les miennes et celles reçues
     trades = ns.Trades and ns.Trades.Export() or nil, -- mes achats et ventes à l'hôtel des ventes
     errors = errorsAndReports(db),
@@ -125,7 +126,9 @@ end
 --- Construit le code depuis la base, le mémorise (lu par le compagnon dans SavedVariables) et le renvoie.
 function Export.Build(ts)
   local db = ns.db
-  local code = Export.Encode(Export.BuildPayload(db, ts))
+  local payload = Export.BuildPayload(db, ts)
+  local code = Export.Encode(payload)
+  if payload.crafts then ns.Workshop.MarkExported(payload.crafts) end
   db.export = code
   db.export_at = ts or ns.now()
   return code
