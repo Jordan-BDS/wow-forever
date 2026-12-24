@@ -658,12 +658,12 @@ class TestSession:
         line = "N\t1\tPlayer-1-00000JAI\tJaina\tPortvaillant\tMAGE\t59\tStrangleronce\t1700000000"
         receive(lua, line)
         toast = g.WoWForeverGuildeDeath
-        assert toast.shown is True and toast.text.font[2] == 20 and g.WoWForeverGuildeLevelMax is None
+        assert toast.shown is True and toast.text.font[2] == 19 and g.WoWForeverGuildeLevelMax is None
         # Niveau 60 : la phrase en plus gros, l'animation au centre, en fondu, qui se cache après 10 s.
         g._ADVANCE(60)
         receive(lua, line.replace("\t59\t", "\t60\t"))
         anim = g.WoWForeverGuildeLevelMax
-        assert toast.text.font[2] == pytest.approx(32)
+        assert toast.mode == "feat" and toast.text.font[2] == pytest.approx(24)
         assert anim.shown is True and anim.alpha == 0 and anim.tex.texture.endswith("\\Rickroll")
         anim.scripts.OnUpdate(anim, 1)
         assert anim.alpha == pytest.approx(0.275)
@@ -676,7 +676,7 @@ class TestSession:
         # Le popup suivant retrouve sa taille ; mon propre niveau 60 rejoue l'animation chez moi.
         g._ADVANCE(60)
         receive(lua, line.replace("\t59\t", "\t44\t"))
-        assert toast.text.font[2] == 20 and anim.shown is False
+        assert toast.text.font[2] == 19 and anim.shown is False
         g._FIRE("PLAYER_LEVEL_UP", 60)
         assert anim.shown is True
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
@@ -2170,7 +2170,7 @@ class TestPositions:
         assert panel.empty.shown and "filtres" in panel.empty.text
         assert not list(g.WoWForeverGuildeDB.errors.values())
 
-    def test_five_concurrent_kills_do_not_delay_a_local_call_or_change_the_toast_queue(self):
+    def test_five_concurrent_kills_keep_the_three_latest_visible_without_delaying_a_local_call(self):
         lua = boot()
         g = lua.globals()
         g._GUILD = True
@@ -2183,22 +2183,26 @@ class TestPositions:
         for i in range(5):
             hunters = lua.table_from([lua.table(name="Melo")])
             g._NS.UI.ShowKill(f"Rival{i}", hunters, f"Victoire {i}", "Féralas", str(i), False, False)
-        normal = g.WoWForeverGuildeDeath
+        normal = g.WoWForeverGuildeFeed1
         sounds = len(g._SOUNDS)
         message = JAINA.replace("\tGivre 0/31/20", "\tRival\tWARRIOR").replace("P\t1", "G\t1")
         receive(lua, message)
         alert = g.WoWForeverGuildeAlert
         assert alert.shown and "Jaina" in alert.text.text and len(g._SOUNDS) == sounds + 1
-        assert panel.alert.shown and normal.text.text == "Victoire 0"
+        assert panel.alert.shown and "Rival4" in normal.text.text
+        assert "Rival3" in g.WoWForeverGuildeFeed2.text.text
+        assert "Rival2" in g.WoWForeverGuildeFeed3.text.text
+        assert g.WoWForeverGuildeFeed4 is None
         panel.alert.whisper.scripts.OnClick()
         assert g._OPEN_CHAT == "/w Jaina-Forever "
         receive(lua, message.replace("00JAI", "00UTH").replace("Jaina", "Uther"), "Uther-Forever")
         assert "+1" in alert.header.text and "Uther" in alert.text.text
-        for i in range(1, 5):
-            g._ADVANCE(4)
-            assert normal.text.text == f"Victoire {i}"
+        g._ADVANCE(4)
+        assert alert.shown and not normal.shown
+        assert not g.WoWForeverGuildeFeed2.shown and not g.WoWForeverGuildeFeed3.shown
+        g._ADVANCE(3)
         assert not alert.shown
-        g._ADVANCE(44)
+        g._ADVANCE(53)
         g._NS.RosterUI.Tick()
         assert panel.sos.enabled
         g._ADVANCE(61)
@@ -2645,17 +2649,17 @@ class TestWanted:
         pve = f"D	1	Player-1-00000JAI	Jaina	Portvaillant	MAGE	60	Sanglier des Tarides	Durotar		{now}	0		1411	0.4000	0.6000"
         pvp = f"D	1	Player-1-00000JAI	Jaina	Portvaillant	MAGE	60	Garrosh Hurlenfer	Durotar		{now + 5}	1	MAGE	1411	0.4000	0.6000"
         sounds = lambda: len(list(g._SOUNDS.values()))  # noqa: E731
-        # Un ancien addon annonce deux fois la même mort, PvE puis PvP : l'avis WANTED remplace l'autre, un point.
+        # Un ancien addon annonce deux fois la même mort, PvE puis PvP : l'avis JcJ remplace l'autre, un point.
         receive(lua, pve)
         toast = g.WoWForeverGuildeDeath
-        assert "WANTED" not in toast.header.text and sounds() == 1
+        assert "JcJ" not in toast.header.text and sounds() == 1
         receive(lua, pvp)
-        assert "WANTED" in toast.header.text and sounds() == 2
+        assert "JcJ" in toast.header.text and sounds() == 2
         assert g.WoWForeverGuildeDB.wanted["garrosh hurlenfer"].points == 1
         # Tout ce qui suit dans la minute est un doublon : ni popup, ni point (PvE comme PvP).
         receive(lua, pve)
         receive(lua, pvp.replace(str(now + 5), str(now + 9)))
-        assert "WANTED" in toast.header.text and sounds() == 2
+        assert "JcJ" in toast.header.text and sounds() == 2
         assert g.WoWForeverGuildeDB.wanted["garrosh hurlenfer"].points == 1
         # Une minute plus tard, c'est une autre mort.
         g._ADVANCE(60)
@@ -2679,7 +2683,7 @@ class TestWanted:
         g._FIRE("PLAYER_DEAD")
         assert char.counters.deaths == deaths + 2
 
-    def test_pvp_death_notice_always_says_wanted_and_colors_the_killer(self):
+    def test_pvp_death_notice_always_says_pvp_and_colors_the_killer(self):
         lua = boot()
         g = lua.globals()
         login(lua)
@@ -2688,10 +2692,10 @@ class TestWanted:
         pvp = f"D\t1\tPlayer-1-00000JAI\tJaina\tPortvaillant\tMAGE\t60\tGarrosh Hurlenfer\tDurotar\t\t{now}\t1\tMAGE\t1411\t0.4000\t0.6000"
         receive(lua, pvp)
         toast = g.WoWForeverGuildeDeath
-        # Alertes Wanted coupées : l'avis dit quand même WANTED et « mort en PvP », sans la prime ; tueur coloré
+        # Alertes Wanted coupées : l'avis dit quand même JcJ, sans la prime ; tueur coloré
         # à sa classe ; la phrase vient du même lot que les morts PvE.
-        assert toast.shown is True and "WANTED" in toast.header.text
-        assert toast.footer.text == "Niveau 60 · Mage · Durotar · mort en PvP"
+        assert toast.shown is True and "JcJ" in toast.header.text
+        assert toast.footer.text == "Niveau 60 · Mage · Durotar" and not toast.reward.shown
         assert (
             "|cff69ccf0Jaina Portvaillant|r" in toast.text.text
             and "|cff69ccf0Garrosh Hurlenfer|r" in toast.text.text
@@ -2702,13 +2706,14 @@ class TestWanted:
         lua.execute("WoWForeverGuildeDB.settings.wantedAlerts = true")
         toast.shown = False  # le popup précédent a fait son temps
         receive(lua, pvp.replace("00000JAI", "00000JA2"))
-        assert "WANTED" in toast.header.text
-        assert toast.footer.text == "Niveau 60 · Mage · Durotar · prime de 2 points sur Garrosh Hurlenfer"
-        # Mort PvE : ni WANTED ni couleur sur la créature.
+        assert "JcJ" in toast.header.text
+        assert toast.footer.text == "Niveau 60 · Mage · Durotar"
+        assert toast.reward.shown and toast.reward.text == "Wanted · 2 points sur Garrosh Hurlenfer"
+        # Mort PvE : ni JcJ ni couleur sur la créature.
         pve = f"D\t1\tPlayer-1-00000JAI\tJaina\tPortvaillant\tMAGE\t60\tSanglier des Tarides\tDurotar\t\t{now}\t0\t\t1411\t0.4000\t0.6000"
         g._ADVANCE(60)  # une autre mort : dans la minute, l'annonce PvE d'un mort PvP serait un doublon
         receive(lua, pve)
-        assert "WANTED" not in toast.header.text and toast.footer.text == "Niveau 60 · Mage · Durotar"
+        assert "JcJ" not in toast.header.text and toast.footer.text == "Niveau 60 · Mage · Durotar"
         assert (
             "|cff69ccf0Jaina Portvaillant|r" in toast.text.text
             and "|cffffffffSanglier" not in toast.text.text
@@ -2808,11 +2813,9 @@ class TestWanted:
         assert entry.points == 1 and len(list(entry.victims.values())) == 1
         # L'avis de décès porte la prime : un seul cadre flottant, pas deux.
         toast = g.WoWForeverGuildeDeath
-        assert toast.shown is True and "WANTED" in toast.header.text
-        assert (
-            toast.footer.text
-            == "Niveau 60 · Chaman · Forêt d'Elwynn · prime de 1 point sur Garrosh Hurlenfer"
-        )
+        assert toast.shown is True and "JcJ" in toast.header.text
+        assert toast.footer.text == "Niveau 60 · Chaman · Forêt d'Elwynn"
+        assert toast.reward.text == "Wanted · 1 point sur Garrosh Hurlenfer"
         # Tête de mort rouge sur la carte, là où il a frappé, avec la prime en chiffre.
         ((icon, pin),) = list(g._PINS.added.items())
         assert (pin.map, pin.x, pin.y) == (1429, 0.25, 0.75)
@@ -2826,7 +2829,8 @@ class TestWanted:
         assert (entry.last.victim, entry.last.map) == ("Jaina Portvaillant", 1411)
         ((icon, pin),) = list(g._PINS.added.items())
         assert (pin.map, pin.x, pin.y) == (1411, 0.4, 0.6) and icon.points.text == "2"
-        assert toast.footer.text == "Niveau 60 · Mage · Durotar · prime de 2 points sur Garrosh Hurlenfer"
+        assert toast.footer.text == "Niveau 60 · Mage · Durotar"
+        assert toast.reward.shown and toast.reward.text == "Wanted · 2 points sur Garrosh Hurlenfer"
         g._NS.MapUI.ShowWantedTooltip(entry, icon)
         lines = list(g.GameTooltip.lines.values())
         assert lines[0] == "|cffffffffGarrosh Hurlenfer|r  WANTED"
@@ -2837,7 +2841,8 @@ class TestWanted:
             "Victimes : Jaina Portvaillant, Thrall Fils-de-Durotan",
         ]
         # Ancienne version en face (neuf champs) ou créature : avis de décès ordinaire, pas de prime.
-        toast.shown = False  # le popup précédent a fait son temps
+        g._ADVANCE(6)
+        assert not toast.shown
         receive(
             lua,
             f"D\t1\tPlayer-1-00000UTH\tUther\tLumière\tPALADIN\t58\tGarrosh Hurlenfer\tMarais\t\t{g._CLOCK.now}",
@@ -2845,7 +2850,7 @@ class TestWanted:
         )
         assert (
             entry.points == 2
-            and "WANTED" not in toast.header.text
+            and "JcJ" not in toast.header.text
             and toast.footer.text == "Niveau 58 · PALADIN · Marais"
         )
         receive(
@@ -2880,15 +2885,15 @@ class TestWanted:
         # Cinq minutes plus tard la tête de mort a disparu ; la prime, elle, reste.
         g._ADVANCE(301)
         assert list(g._PINS.added.items()) == [] and entry.points == 2
-        # Alertes Wanted décochées : ni prime dans l'avis, ni tête de mort, mais l'avis dit quand même WANTED (mort
+        # Alertes Wanted décochées : ni prime dans l'avis, ni tête de mort, mais l'avis dit quand même JcJ (mort
         # PvP) ; recochées : la tête de mort revient si encore fraîche.
         g._NS.Wanted.SetAlerts(False)
         receive(
             lua,
             f"D\t1\tPlayer-1-00000JAI\tJaina\tPortvaillant\tMAGE\t60\tGarrosh Hurlenfer\tDurotar\t\t{g._CLOCK.now}\t1\tWARRIOR\t1411\t0.5000\t0.5000",
         )
-        assert entry.points == 3 and list(g._PINS.added.items()) == [] and "WANTED" in toast.header.text
-        assert toast.footer.text == "Niveau 60 · Mage · Durotar · mort en PvP"
+        assert entry.points == 3 and list(g._PINS.added.items()) == [] and "JcJ" in toast.header.text
+        assert toast.footer.text == "Niveau 60 · Mage · Durotar" and not toast.reward.shown
         g._NS.Wanted.SetAlerts(True)
         assert len(list(g._PINS.added.items())) == 1
         # L'export porte les nouveaux champs de la mort ; le tableau Wanted reste local (le site le recalcule).
@@ -2947,7 +2952,7 @@ class TestWantedKills:
         )
         # Mon kill : popup or « Prime encaissée », sans ligne de chat.
         assert toast.shown is True and "Prime encaissée" in toast.header.text
-        assert toast.footer.text.startswith("Prime de 1 point · ")
+        assert toast.reward.text == "1 point Wanted"
         assert (
             "|cff0070ddThrall Fils-de-Durotan|r" in toast.text.text and "Garrosh Hurlenfer" in toast.text.text
         )
@@ -2960,7 +2965,7 @@ class TestWantedKills:
             "Uther-Forever",
         )
         assert toast.shown is True and "Vol'jin" in toast.text.text
-        assert toast.footer.text == "Prime de 3 points · Durotar"
+        assert toast.footer.text == "Durotar" and toast.reward.text == "3 points Wanted"
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
     def test_honorable_kill_is_read_from_the_retail_strings_links_and_unknown_messages(self):
@@ -3182,7 +3187,7 @@ class TestWantedKills:
         g.SlashCmdList.WOWFOREVERGUILDE("prime garrosh")
         toast = g.WoWForeverGuildeDeath
         assert toast.shown is True and "Prime encaissée" in toast.header.text
-        assert "Garrosh Hurlenfer" in toast.text.text and toast.footer.text.startswith("Prime de 1 point · ")
+        assert "Garrosh Hurlenfer" in toast.text.text and toast.reward.text == "1 point Wanted"
         assert any("Essai : popup pour" in m and "(prime de 1 point)" in m for m in list(g._CHAT.values()))
         char = g._NS.char
         assert (char.counters.pk or 0) == 0 and wanted_sent(g, "K") == []
@@ -3240,13 +3245,15 @@ class TestWantedKills:
             for index in order:
                 guid, name, cls, sender, t = pack[index]
                 receive(lua, line("H", 1, guid, name, cls, victim, t, "Durotar", "", ""), sender)
-                toast = g.WoWForeverGuildeDeath
+                toast = g.WoWForeverGuildeFeed1
                 popups += 1 if toast.shown else 0
                 toast.shown = True  # reste à l'écran : les suivants le complètent sur place
             assert g._NS.UI.ToastSource().count("affiché") == 1  # un seul popup, jamais remis en file
             assert g._NS.Cut("é" * 40, 61) == "é" * 30 and g._NS.Cut("abc", 60) == "abc"
             assert list(g.WoWForeverGuildeDB.errors.values()) == []
-            return shown(lua)
+            entry = g.WoWForeverGuildeDB.history[1]
+            assert entry.text == toast.item.text and entry.footer == toast.footer.text
+            return entry.text, entry.footer
 
         orders = [(0, 1, 2), (2, 1, 0), (1, 2, 0), (1, 0, 2)]
         results = {kill(order) for order in orders}
@@ -3295,7 +3302,9 @@ class TestWantedKills:
                 sender,
             )
             text, footer = shown(lua)
-            assert footer == "Prime de 3 points · Durotar"
+            assert (
+                footer == "Durotar" and lua.globals().WoWForeverGuildeDeath.reward.text == "3 points Wanted"
+            )
             return text.replace(name, "X")
 
         assert bounty("Player-1-00000UTH", "Uther Lumière", "PALADIN", "Uther-Forever", now) == bounty(
@@ -3382,8 +3391,8 @@ class TestWantedKills:
         lua.execute("_GUILD = true; _MAP = { id = 1429, x = 0.3, y = 0.3 }")
         honor = "Sylvanas meurt, victoire honorable (Points d'honneur estimés : 50)"
         g._FIRE("CHAT_MSG_COMBAT_HONOR_GAIN", honor)
-        toast = g.WoWForeverGuildeDeath
-        # Une phrase du lot des victoires honorables, chasseur et victime dedans ; le pied dit où.
+        toast = g.WoWForeverGuildeFeed1
+        # Le fil des victoires honorables, chasseur et victime dedans ; le pied dit où.
         assert toast.shown is True and "Victoire honorable" in toast.header.text
         assert "Sylvanas" in toast.text.text and "{" not in toast.text.text
         assert "|cff0070ddThrall Fils-de-Durotan|r" in toast.text.text
@@ -3445,14 +3454,14 @@ class TestWantedKills:
         assert g._NS.char.counters.pk == 2
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
-    def test_a_player_killed_again_gets_a_new_popup_and_popups_wait_their_turn(self):
+    def test_a_player_killed_again_gets_a_new_popup_and_rapid_kills_share_the_feed(self):
         lua = boot()
         g = lua.globals()
         login(lua)
         lua.execute("_GUILD = true; _MAP = { id = 1429, x = 0.3, y = 0.3 }")
         honor = "Sylvanas meurt, victoire honorable (Points d'honneur estimés : 50)"
         g._FIRE("CHAT_MSG_COMBAT_HONOR_GAIN", honor)
-        toast = g.WoWForeverGuildeDeath
+        toast = g.WoWForeverGuildeFeed1
         assert toast.shown is True and len(wanted_sent(g, "H")) == 1
         # Elle revient et je la retue 30 s plus tard : nouveau popup, nouveau « H » (avant : rien pendant 60 s).
         g._ADVANCE(30)
@@ -3499,7 +3508,7 @@ class TestWantedKills:
         toast.shown = False
         receive(lua, mate, "Uther-Forever")
         assert toast.shown is False
-        # Deux popups coup sur coup : le premier reste 4 s à l'écran, le second attend son tour au lieu de l'écraser.
+        # Les deux victoires arrivent sur deux lignes, chacune a ses propres quatre secondes.
         g._ADVANCE(60)
         receive(
             lua,
@@ -3511,18 +3520,17 @@ class TestWantedKills:
             f"H	1	Player-1-00000UTH	Uther Lumière	PALADIN	Zaela	{g._CLOCK.now}	Durotar		",
             "Uther-Forever",
         )
-        assert "Saurfang" in toast.text.text
+        assert "Zaela" in toast.text.text and "Saurfang" in g.WoWForeverGuildeFeed2.text.text
         g._ADVANCE(2)
-        assert "Saurfang" in toast.text.text
+        assert g.WoWForeverGuildeFeed2.shown
         g._ADVANCE(1)
-        assert toast.shown is True and "Zaela" in toast.text.text
-        # /mf api raconte les derniers popups : affiché, mis en attente, sorti de la file.
+        assert toast.shown and "Zaela" in toast.text.text and not g.WoWForeverGuildeFeed2.shown
         source = g._NS.UI.ToastSource()
         assert "il y a 4 s affiché « Jaina Portvaillant abat Saurfang · Durotar »" in source
-        assert "il y a 3 s mis en attente « Uther Lumière abat Zaela · Durotar »" in source
-        assert source.endswith(
-            "il y a 0 s sorti de la file « Uther Lumière abat Zaela · Durotar » · en attente : 0"
-        )
+        assert "il y a 3 s affiché « Uther Lumière abat Zaela · Durotar »" in source
+        assert source.endswith("fil : 1")
+        g._ADVANCE(1)
+        assert not toast.shown
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
     def test_kills_in_a_row_make_a_double_kill_then_a_rampage_heard_by_the_guild(self):
@@ -3753,7 +3761,7 @@ class TestWantedKills:
         g._FIRE("PLAYER_PVP_KILLS_CHANGED")
         g._FIRE("CHAT_MSG_COMBAT_HONOR_GAIN", "Vous avez reçu 5 points d’honneur.")
         g._ADVANCE(3)
-        toast = g.WoWForeverGuildeDeath
+        toast = g.WoWForeverGuildeFeed1
         assert toast.shown is True and "Victoire honorable" in toast.header.text
         assert toast.footer.text == "Forêt d'Elwynn" and "n adversaire" in toast.text.text
         assert "Morgul" not in toast.text.text and "{" not in toast.text.text
@@ -3761,8 +3769,8 @@ class TestWantedKills:
         kill = g._CLOCK.now
         assert h.split("\t")[5:7] == ["", str(kill)] and char.counters.pk == 1
         assert "mouseover joueur mort allié" in g._NS.Wanted.KillLog()
-        # Après le combat, son cadavre sous ma cible donne le nom : le même kill (pas un second), le popup encore
-        # à l'écran se complète et le « H » repart avec le nom et la même heure de kill.
+        # Le nom arrive après les quatre secondes du fil. L'historique et le « H » sont corrigés
+        # pour le même kill, sans rejouer l'annonce.
         lua.execute("_UNITS.mouseover = nil")
         lua.execute("_TARGET = { name = 'Garrosh', class = 'WARRIOR', hostile = true, player = true }")
         g._FIRE("PLAYER_TARGET_CHANGED")
@@ -3771,8 +3779,10 @@ class TestWantedKills:
         g._FIRE("UNIT_HEALTH", "target")
         g._ADVANCE(3)
         assert char.counters.pk == 1
-        assert toast.footer.text == "Forêt d'Elwynn"
-        assert "Garrosh" in toast.text.text and "n adversaire" not in toast.text.text
+        assert not toast.shown
+        history = g.WoWForeverGuildeDB.history
+        assert len(history) == 1 and history[1].footer == "Forêt d'Elwynn"
+        assert "Garrosh" in history[1].text and "n adversaire" not in history[1].text
         sent = wanted_sent(g, "H")
         assert len(sent) == 2 and sent[1].split("\t")[5:7] == ["Garrosh", str(kill)]
         # Chez un guildien : un « H » sans nom fait un popup ; celui d'un coéquipier du chasseur s'y ajoute ; le nom
@@ -3787,7 +3797,7 @@ class TestWantedKills:
         )
         assert "n adversaire" in toast.text.text
         assert "|cff69ccf0Jaina Portvaillant|r et |cffffffffUther Lumière|r" in toast.text.text
-        g._ADVANCE(5)
+        g._ADVANCE(1)
         receive(lua, f"H\t1\tPlayer-1-00000JAI\tJaina Portvaillant\tMAGE\tNazgrel\t{t}\tDurotar\t\tSHAMAN")
         assert "|cff0070ddNazgrel|r" in toast.text.text and "n adversaire" not in toast.text.text
         assert "|cff69ccf0Jaina Portvaillant|r et |cffffffffUther Lumière|r" in toast.text.text
@@ -3828,7 +3838,7 @@ class TestWantedKills:
         assert named and all(h[6] == str(g._CLOCK.now) for h in named)
         log = g._NS.Wanted.KillLog()
         assert "c'est le kill sans nom" not in log and "kill « Lool Xd » : popup" in log
-        assert "Lool Xd" in g.WoWForeverGuildeDeath.text.text
+        assert "Lool Xd" in g.WoWForeverGuildeFeed1.text.text
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
     def test_a_kill_the_game_does_not_name_takes_the_name_of_the_enemy_seen_dying(self):
@@ -3855,7 +3865,7 @@ class TestWantedKills:
         (h,) = wanted_sent(g, "H")
         assert h.split("	")[5] == "Marco Nancer" and h.split("	")[9] == "MAGE"
         assert "« Marco Nancer » [vu mourir]" in g._NS.Wanted.KillLog()
-        assert "Marco Nancer" in g.WoWForeverGuildeDeath.text.text
+        assert "Marco Nancer" in g.WoWForeverGuildeFeed1.text.text
         # Un allié vu mort, une créature, un ennemi mort il y a longtemps : aucun ne donne son nom.
         g._ADVANCE(120)
         lua.execute("""
@@ -3939,7 +3949,7 @@ class TestWantedKills:
         (h,) = wanted_sent(g, "H")
         assert h.split("	")[5] == "Ywilz Ashbringer"
         assert "kill « Ywilz Ashbringer » : popup complété" in g._NS.Wanted.KillLog()
-        assert "Ywilz Ashbringer" in g.WoWForeverGuildeDeath.text.text
+        assert "Ywilz Ashbringer" in g.WoWForeverGuildeFeed1.text.text
         # Le popup a déjà son nom : le kill suivant d'un coéquipier sur le même joueur ne fait pas de « H ».
         receive(
             lua,
@@ -3962,7 +3972,7 @@ class TestWantedKills:
         g._FIRE(
             "CHAT_MSG_COMBAT_HONOR_GAIN", "Sylvanas meurt, victoire honorable (Points d'honneur estimés : 50)"
         )
-        assert g.WoWForeverGuildeDeath.shown is True and wanted_sent(g, "H") == []
+        assert g.WoWForeverGuildeFeed1.shown is True and wanted_sent(g, "H") == []
         g._ADVANCE(5)
         assert source() == "dernier H envoyé : refusé (3) · 2 essais · K et H reçus : 0"
         lua.execute("C_ChatInfo.SendAddonMessage = _REAL_SEND")
@@ -4027,14 +4037,14 @@ class TestWantedKills:
             lua,
             f"H	1	Player-1-00000UTH	Uther Lumière	PALADIN	Garrosh	{g._CLOCK.now}	Durotar		WARRIOR",
         )
-        assert entry.kills == 1 and "Victoire honorable" in toast.header.text
+        assert entry.kills == 1 and "Victoire honorable" in g.WoWForeverGuildeFeed1.header.text
         # Il retue un membre : de nouveau recherché, la prime repart de 1. Une mort PvP garde son avis « WANTED ».
         g._ADVANCE(120)
         receive(
             lua,
             f"D	1	Player-1-00000UTH	Uther	Lumière	PALADIN	60	Garrosh Hurlenfer	Durotar		{g._CLOCK.now}	1	WARRIOR	1411	0.4000	0.6000",
         )
-        assert "WANTED" in toast.header.text and entry.points == 1
+        assert "JcJ" in toast.header.text and entry.points == 1
         assert [e.name for e in g._NS.Wanted.Sorted().values()] == ["Garrosh Hurlenfer"]
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
@@ -4086,7 +4096,7 @@ class TestWantedKills:
             and "Garrosh Hurlenfer" in toast.text.text
         )
         assert "|cff0070ddThrall Fils-de-Durotan|r" in toast.text.text
-        assert toast.footer.text == "Prime de 1 point · Forêt d'Elwynn"
+        assert toast.footer.text == "Forêt d'Elwynn" and toast.reward.text == "1 point Wanted"
         assert any(
             "Prime encaissée :" in m and "a abattu" in m and "1 point." in m for m in list(g._CHAT.values())
         )
@@ -4106,7 +4116,7 @@ class TestWantedKills:
             "CHAT_MSG_COMBAT_HONOR_GAIN", "Sylvanas meurt, victoire honorable (Points d'honneur estimés : 50)"
         )
         assert (char.counters.pk, char.counters.bounty) == (2, 1)
-        assert toast.shown is True and "Victoire honorable" in toast.header.text
+        assert g.WoWForeverGuildeFeed1.shown and "Victoire honorable" in g.WoWForeverGuildeFeed1.header.text
         assert len(wanted_sent(g, "K")) == 1 and "sylvanas" not in dict(g.WoWForeverGuildeDB.wanted)
         # Un « K » d'un guildien pour un ennemi que je ne connaissais pas : créé, prime annoncée puis encaissée.
         toast.shown = False  # le popup précédent a fait son temps
@@ -4122,7 +4132,9 @@ class TestWantedKills:
             "SHAMAN",
             "Uther Lumière",
         )
-        assert toast.shown is True and toast.footer.text == "Prime de 3 points · Durotar"
+        assert (
+            toast.shown is True and toast.footer.text == "Durotar" and toast.reward.text == "3 points Wanted"
+        )
         # Les motifs viennent des chaînes du jeu (avec et sans rang).
         patterns = list(g._NS.Wanted.HonorPatterns().values())
         assert patterns[0] == "^(.-) meurt, victoire honorable Rang : " and patterns[1].startswith(

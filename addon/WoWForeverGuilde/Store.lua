@@ -56,6 +56,13 @@ function Store.Init()
   if s.bountyAlerts == nil then s.bountyAlerts = true end
   if s.showStreaks == nil then s.showStreaks = true end
   if s.soundStreaks == nil then s.soundStreaks = true end
+  if type(s.notices) ~= "table" then s.notices = {} end
+  local n = s.notices
+  n.scale = math.max(75, math.min(150, tonumber(n.scale) or 100))
+  n.opacity = math.max(20, math.min(100, tonumber(n.opacity) or 95))
+  n.duration = math.max(50, math.min(200, tonumber(n.duration) or 100))
+  if n.compact == nil then n.compact = true end
+  if n.animate == nil then n.animate = true end
   s.excluded = s.excluded or {}
   db.history = db.history or {} -- derniers décès et victoires annoncés, niveau compte (onglet Historique)
   db.wanted = db.wanted or {} -- têtes mises à prix, niveau compte (donnée de guilde, pas de personnage)

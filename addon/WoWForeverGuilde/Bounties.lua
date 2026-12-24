@@ -555,11 +555,10 @@ local function alert(entry, seen)
   if entry.kind == "g" then target = target .. " <" .. entry.name .. ">" end
   local by = ns.ClassColored(seen.by ~= "" and seen.by or "?", seen.byClass)
   ns.Print(L.BOUNTY_SEEN_CHAT, target, place, by, Bounties.Reward(entry))
-  if ns.UI and ns.UI.ShowToast then
+  if ns.UI and ns.UI.ShowSeen then
     local text = string.format(L.BOUNTY_SEEN_TEXT, target, by)
-    local footer = string.format(L.BOUNTY_SEEN_FOOTER, Bounties.Reward(entry), place)
     local label = string.format(L.BOUNTY_SEEN_LOG, seen.name or entry.name, place, seen.by or "?")
-    ns.UI.ShowToast(L.BOUNTY_SEEN_HEADER, text, footer, { 1, 0.82, 0 }, ns.db.settings.soundDeaths, "seen:" .. entry.id, label)
+    ns.UI.ShowSeen(entry.id, text, place, Bounties.Reward(entry), label)
   end
 end
 

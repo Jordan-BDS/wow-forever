@@ -189,7 +189,8 @@ class TestSeen:
         assert fields[9:12] == ["1429", "0.5000", "0.5000"]
         toast = g.WoWForeverGuildeDeath
         assert toast.shown is True and "Prime en vue" in toast.header.text
-        assert "Garrosh Hurlenfer" in toast.text.text and "50 po par kill" in toast.footer.text
+        assert "Garrosh Hurlenfer" in toast.text.text and "50 po par kill" in toast.reward.text
+        assert toast.footer.text == "Forêt d'Elwynn"
         coin = g._NS.MapUI.BountyIcons()["JAI-1"].map
         assert coin.gold.text == "50" and g._PINS.added[coin].map == 1429
         # Revu dans les deux minutes : pas de nouvelle annonce.

@@ -17,7 +17,11 @@ function time() return _CLOCK.now end
 function date(fmt, ts) return os.date(fmt, ts or _CLOCK.now) end
 function tinsert(t, v) table.insert(t, v) end
 UISpecialFrames = {}
-UIParent = { GetEffectiveScale = function() return 1 end }
+UIParent = {
+  GetEffectiveScale = function() return 1 end,
+  GetWidth = function() return _SCREEN_W or 1600 end,
+  GetHeight = function() return _SCREEN_H or 900 end,
+}
 NUM_CHAT_WINDOWS = 1
 SlashCmdList = {}
 StaticPopupDialogs = {}
@@ -271,6 +275,8 @@ local function newFrame(kind, name)
   end
   function f:SetAttribute(k, v) self.attributes = self.attributes or {} self.attributes[k] = v end
   function f:GetLeft() return 100 end
+  function f:GetTop() return 580 end
+  function f:SetScale(scale) self.scale = scale end
   function f:GetBottom() return 200 end
   function f:GetWidth() return 160 end
   function f:GetHeight() return 24 end
@@ -284,7 +290,7 @@ local function newFrame(kind, name)
   -- Réservé hors combat par le jeu : en combat l'appel est refusé (compté dans _BLOCKED), sans erreur Lua.
   function f:SetPassThroughButtons(button) if _COMBAT == true then _BLOCKED = (_BLOCKED or 0) + 1 else self.passThrough = button end end
   local noop = function() end
-  for _, m in ipairs({ "SetSize", "SetPoint", "SetMovable", "EnableMouse", "RegisterForDrag", "SetFrameStrata", "SetBackdrop",
+  for _, m in ipairs({ "SetSize", "SetPoint", "SetMovable", "EnableMouse", "RegisterForDrag", "SetBackdrop",
       "SetWidth", "SetJustifyH", "SetTextColor", "SetShadowOffset", "SetAlpha", "SetMultiLine", "SetAutoFocus", "SetFontObject",
       "SetScrollChild", "SetFocus", "HighlightText", "ClearFocus", "SetChecked", "StartMoving", "StopMovingOrSizing",
       "SetAllPoints", "SetTexture", "SetClampedToScreen", "ClearAllPoints", "SetHeight", "SetMaxLetters", "SetTextInsets",
@@ -293,9 +299,14 @@ local function newFrame(kind, name)
     f[m] = noop
   end
   function f:GetStringHeight() return 14 end
+  function f:GetStringWidth() return #(self.text or "") * 7 end
   function f:SetVerticalScroll(y) self.scrollY = y end
   function f:GetVerticalScroll() return self.scrollY or 0 end
   function f:SetSize(w, h) self.width, self.height = w, h end
+  function f:SetFrameStrata(strata) self.strata = strata end
+  function f:EnableMouse(on) self.mouseEnabled = on end
+  function f:SetBackdropColor(r,g,b,a) self.backdrop = {r,g,b,a} end
+  function f:SetRotation(angle) self.rotation = angle end
   function f:SetFocus() self.focused = true end
   function f:ClearFocus() self.focused = false end
   function f:HasFocus() return self.focused == true end

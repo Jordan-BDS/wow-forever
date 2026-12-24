@@ -2,7 +2,7 @@
 ## Title: Manuel Feralas
 ## Notes: Manuel Feralas · progression, carte de guilde, métiers, demandes de craft, Wanted et primes. /mf en jeu.
 ## Author: WoW Forever
-## Version: 0.9.1
+## Version: 0.10.0
 ## IconTexture: Interface\AddOns\WoWForeverGuilde\Tabard
 ## SavedVariables: WoWForeverGuildeDB
 ## X-Category: Guild

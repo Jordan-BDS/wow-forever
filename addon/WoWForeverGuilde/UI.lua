@@ -773,6 +773,7 @@ end
 
 -- --- onglet Réglages : toutes les cases, par sujet -------------------------------------------------------
 
+local Notices = {} -- Affichage et essais définis après les dialogues.
 local SETTINGS = {
   settings = {
     { "sharePosition", L.SHARE_POSITION, function(on) ns.Positions.SetSharing(on) end },
@@ -827,6 +828,7 @@ local function showSettings(panel)
     paintButton(b, key == active and "active" or "quiet")
   end
   for _, check in pairs(panel.checks) do check:SetChecked(check.get()) end
+  if active == "appearance" then panel.groups.appearance.refresh() end
   local sharing = ns.Positions.Enabled()
   panel.checks.minimapDots:SetEnabled(sharing)
   panel.checks.gankAlerts:SetEnabled(sharing)
@@ -839,10 +841,11 @@ local function buildSettings(panel)
   panel.checks, panel.groups, panel.modes = {}, {}, {}
   panel.alertMode = "display"
   panel.title = label(panel, "", 16, 386, 662, nil, "RIGHT")
-  for i, spec in ipairs({ { "display", L.PREF_DISPLAY }, { "sounds", L.PREF_SOUNDS }, { "announce", L.PREF_SEND } }) do
+  for i, spec in ipairs({ { "display", L.PREF_DISPLAY }, { "appearance", L.PREF_STYLE },
+                          { "sounds", L.PREF_SOUNDS }, { "announce", L.PREF_SEND } }) do
     local key = spec[1]
-    local button = makeButton(panel, spec[2], 175)
-    button:SetPoint("TOPLEFT", 16 + (i - 1) * 181, -78)
+    local button = makeButton(panel, spec[2], 161)
+    button:SetPoint("TOPLEFT", 16 + (i - 1) * 167, -78)
     button:SetScript("OnClick", function() panel.alertMode = key showSettings(panel) end)
     panel.modes[key] = button
   end
@@ -877,9 +880,17 @@ local function buildSettings(panel)
     end
     group:Hide()
   end
+  panel.groups.appearance = Notices.BuildSettings(panel)
 end
 
 UI.AddTab({ key = "settings", order = 4, label = L.TAB_SETTINGS, name = "WoWForeverGuildeSettings", build = buildSettings, show = showSettings })
+
+function UI.OpenAnnouncements()
+  UI.Open("settings", "alerts")
+  local panel = tabs.settings.panel
+  panel.alertMode = "appearance"
+  showSettings(panel)
+end
 
 -- --- onglet Nouveautés : ce qui change, version par version -----------------------------------------------
 --
@@ -1252,128 +1263,632 @@ function UI.VoiceSource()
   return lastVoice or "aucune voix demandée cette session"
 end
 
--- --- texte flottant des morts ---------------------------------------------------------------------------
+-- --- annonces : les cadres sont réutilisés et ne capturent jamais la souris -----------------------------
+-- Même fichier que les fenêtres pour qu'une mise à jour en jeu fonctionne dès le /reload.
+do
+  local seconds = ns.Data.NOTICE_SECONDS
+  local function prefs() return ns.db.settings.notices end
+  local function clock() return GetTime and GetTime() or ns.now() end
+  local function fighting() return InCombatLockdown and InCombatLockdown() end
+  local function compact() return prefs().compact and fighting() end
 
-local toast
-
-local function buildToast()
-  toast = CreateFrame("Frame", "WoWForeverGuildeDeath", UIParent)
-  toast:SetSize(900, 140)
-  toast:SetPoint("TOP", 0, -96)
-  toast:SetFrameStrata("HIGH")
-  toast:EnableMouse(false)
-  toast.header = toast:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  toast.header:SetPoint("TOP", 0, 0)
-  toast.header:SetTextColor(0.79, 0.79, 0.79)
-  toast.header:SetText(L.DEATH_HEADER)
-  toast.text = toast:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-  toast.text:SetPoint("TOP", toast.header, "BOTTOM", 0, -8)
-  toast.text:SetWidth(900)
-  toast.text:SetJustifyH("CENTER")
-  toast.text:SetTextColor(1, 0.35, 0.24)
-  toast.text:SetShadowOffset(2, -2)
-  toast.fontFile, toast.fontSize, toast.fontFlags = toast.text:GetFont()
-  toast.footer = toast:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  toast.footer:SetPoint("TOP", toast.text, "BOTTOM", 0, -8)
-  toast.footer:SetTextColor(0.9, 0.85, 0.72)
-  toast:Hide()
-end
-
---- Texte flottant TOAST_SECONDS s : en-tête, phrase colorée, pied, et son d'avertissement si demandé.
---- Un texte encore à l'écran depuis moins de TOAST_MIN_SECONDS s n'est pas écrasé : le suivant attend son tour
---- (0.6.8 ; deux kills à 2 s d'écart, et le premier popup n'était jamais lu). Exception : un texte de même `key`
---- que celui à l'écran le corrige sur place (la même mort annoncée PvE puis PvP : un seul avis).
---- `label` : ce que /mf api retient du popup (qui, quoi, où), la phrase étant tirée au hasard.
-local waiting, shownAt, shownKey, nextTimer = {}, nil, nil, nil
-
--- /mf api : les derniers popups et ce qu'ils sont devenus (affiché, mis en attente, corrigé sur place, sorti de la
--- file, éjecté), pour comprendre en jeu un popup qui manque.
-local toastLog = {}
-local function logToast(what, label)
-  label = tostring(label or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
-  toastLog[#toastLog + 1] = { t = ns.now(), what = what, label = ns.Cut(label, 60) }
-  while #toastLog > 8 do table.remove(toastLog, 1) end
-  ns.Trace("popup %s : %s", what, label)
-end
-
-function UI.ToastSource()
-  if #toastLog == 0 then return "aucun popup cette session" end
-  local parts = {}
-  for i, e in ipairs(toastLog) do parts[i] = string.format("il y a %d s %s « %s »", ns.now() - e.t, e.what, e.label) end
-  return table.concat(parts, " ; ") .. string.format(" · en attente : %d", #waiting)
-end
-
-local function display(headerText, text, footer, color, sound, key, scale)
-  shownAt, shownKey = ns.now(), key
-  -- `scale` : phrase plus grosse (niveau maximum) ; la taille d'origine revient au popup suivant.
-  if toast.fontFile and toast.fontSize then
-    pcall(toast.text.SetFont, toast.text, toast.fontFile, toast.fontSize * (scale or 1), toast.fontFlags)
+  local coral, green, blue = { 1, .66, .53 }, { .56, .92, .72 }, { .57, .84, 1 }
+  local red, paper = { 1, .51, .40 }, { 1, .96, .85 }
+  -- Pictogramme, couleur, priorité, haut fait. Une victoire ne prend jamais la place d'une alerte.
+  local kinds = {
+    death  = { "wanted", coral, 1 },
+    pvp    = { "wanted", coral, 2 },
+    kill   = { "swords", green, 0 },
+    seen   = { "bounties", GOLD, 5 },
+    bounty = { "bounties", GOLD, 2 },
+    big    = { "bounties", GOLD, 3, true },
+    level  = { "up", blue, 1 },
+    max    = { "star", GOLD, 4, true },
+    streak = { "flame", red, 0, true },
+    sos    = { "horn", red, 6 },
+  }
+  local function title(text)
+    return (text:gsub("|T.-|t", ""):gsub("^%s+", ""):gsub("%s+$", ""))
   end
-  toast.header:SetText(headerText)
-  toast.text:SetText(text)
-  toast.text:SetTextColor(color[1], color[2], color[3])
-  toast.footer:SetText(footer or "")
-  if toast.timer then toast.timer:Cancel() end
-  toast:SetAlpha(0)
-  toast:Show()
-  UIFrameFadeIn(toast, 0.3, 0, 1)
-  if sound and PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING, "Master") end
-  local at = shownAt
-  toast.timer = C_Timer.NewTimer(ns.Data.TOAST_SECONDS, function()
-    UIFrameFadeOut(toast, 1, 1, 0)
-    -- Un texte arrivé pendant le fondu ne doit pas être caché par la fin du précédent.
-    C_Timer.After(1, function() if shownAt == at and toast.fading == at then toast:Hide() end end)
-    toast.fading = at
-  end)
-  toast.fading = nil
-end
 
-local function showNext()
-  nextTimer = nil
-  local item = table.remove(waiting, 1)
-  if not item then return end
-  logToast("sorti de la file", item[7])
-  display(item[1], item[2], item[3], item[4], item[5], item[6], item[8])
-  if #waiting > 0 then nextTimer = C_Timer.NewTimer(ns.Data.TOAST_MIN_SECONDS, showNext) end
-end
-
---- Ce texte est-il encore à l'écran ou en attente dans la file ?
-function UI.ToastPending(key)
-  if toast and toast:IsShown() and shownKey == key then return true end
-  for _, item in ipairs(waiting) do
-    if item[6] == key then return true end
+  Notices.Title = title
+  local function plate(name)
+    local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+    f:SetFrameStrata("HIGH")
+    f:EnableMouse(false)
+    f:Hide()
+    surface(f)
+    f.header = label(f, "", 0, 0, 1, "GameFontNormalSmall", nil, true)
+    f.text = label(f, "", 0, 0, 1, "GameFontNormalHuge", nil, true)
+    f.text:SetShadowOffset(1, -1)
+    f.footer = label(f, "", 0, 0, 1, "GameFontHighlightSmall", nil, true)
+    f.reward = label(f, "", 0, 0, 1, "GameFontNormal", nil, true)
+    f.pin = icon(f, "pin", 0, 0, 13)
+    f.symbol = icon(f, "star", 0, 0, 34)
+    local _
+    f.font, _, f.flags = f.text:GetFont()
+    f.headingFont, _, f.headingFlags = f.header:GetFont()
+    return f
   end
-  return false
-end
 
-function UI.ShowToast(headerText, text, footer, color, sound, key, label, scale)
-  if not toast then buildToast() end
-  label = label or footer
-  local busy = toast:IsShown() and shownAt and ns.now() - shownAt < ns.Data.TOAST_MIN_SECONDS
-  if (not busy and #waiting == 0) or (key and toast:IsShown() and key == shownKey) then
-    logToast((busy or #waiting > 0) and "corrigé sur place" or "affiché", label)
-    display(headerText, text, footer, color, sound, key, scale)
-    return
+  local function at(region, x, y)
+    region:ClearAllPoints()
+    region:SetPoint("TOPLEFT", x, -y)
   end
-  for i, item in ipairs(waiting) do
-    if key and item[6] == key then -- encore en attente : corrigé à sa place dans la file
-      waiting[i] = { headerText, text, footer, color, sound, key, label, scale }
-      logToast("corrigé dans la file", label)
-      return
+
+  -- Les décors sont dessinés avec les textures de l'addon et des filets unis, sans dépendance externe.
+  local function stripe(f, key, x, y, w, h, color, rotation)
+    local t = f.ornaments[key]
+    if not t then
+      t = f:CreateTexture(nil, "BORDER", nil, math.min(7, key))
+      t:SetTexture(WHITE)
+      f.ornaments[key] = t
+    end
+    at(t, x, y)
+    t:SetSize(w, h)
+    t:SetVertexColor(unpack(color))
+    if t.SetRotation then t:SetRotation(rotation or 0) end
+    t:Show()
+  end
+
+  local function decorate(f, mode, tint, w, h, inset)
+    f.ornaments = f.ornaments or {}
+    for _, t in pairs(f.ornaments) do t:Hide() end
+    local diamond = math.pi / 4
+    local cloth = { tint[1] * .31, tint[2] * .24, tint[3] * .24 }
+    if mode == "banner" then
+      -- Fanion à pointe bordée d'or, deux rivets et un filet intérieur.
+      stripe(f, 1, 4, 4, w - 8, 1, BORDER)
+      stripe(f, 2, 4, h - 5, w - 8, 1, BORDER)
+      stripe(f, 3, 25, h - 35, 38, 38, GOLD, diamond)
+      stripe(f, 4, 17, -4, 54, h - 12, GOLD)
+      stripe(f, 5, 27, h - 33, 34, 34, cloth, diamond)
+      stripe(f, 6, 19, -2, 50, h - 12, cloth)
+      stripe(f, 7, 41, 9, 6, 6, GOLD, diamond)
+      stripe(f, 8, 41, h - 17, 6, 6, GOLD, diamond)
+      stripe(f, 9, -3, h / 2 - 3, 6, 6, GOLD, diamond)
+      stripe(f, 10, w - 3, h / 2 - 3, 6, 6, GOLD, diamond)
+      if f.header.GetStringWidth then
+        local start = inset + f.header:GetStringWidth() + 12
+        local stop = w - 20 - (f.reward:IsShown() and (f.reward:GetStringWidth() + 12) or 0)
+        if stop > start + 12 then stripe(f, 11, start, 21, stop - start, 1, BORDER) end
+      end
+      f.symbol:SetSize(34, 34)
+      at(f.symbol, 27, h / 2 - 20)
+    elseif mode == "feat" then
+      local mid = w / 2
+      stripe(f, 1, mid - 152, 0, 304, 2, GOLD)
+      stripe(f, 2, mid - 96, 6, 192, 1, BRASS)
+      stripe(f, 3, mid - 80, -3, 7, 7, GOLD, diamond)
+      stripe(f, 4, mid + 73, -3, 7, 7, GOLD, diamond)
+      stripe(f, 5, mid - 22, -22, 44, 44, GOLD, diamond)
+      stripe(f, 6, mid - 20, -20, 40, 40, INSET, diamond)
+      stripe(f, 7, mid - 17, -17, 34, 34, cloth, diamond)
+      stripe(f, 8, mid - 4, h - 5, 8, 8, GOLD, diamond)
+      f.symbol:SetSize(32, 32)
+      at(f.symbol, mid - 16, -16)
+    else
+      stripe(f, 1, 0, 0, 3, h, tint)
+      local size = inset - 21
+      f.symbol:SetSize(size, size)
+      at(f.symbol, 12, (h - size) / 2)
     end
   end
-  waiting[#waiting + 1] = { headerText, text, footer, color, sound, key, label, scale }
-  logToast("mis en attente", label)
-  while #waiting > ns.Data.TOAST_QUEUE do logToast("éjecté de la file", table.remove(waiting, 1)[7]) end
-  if not nextTimer then
-    nextTimer = C_Timer.NewTimer(math.max(0.1, ns.Data.TOAST_MIN_SECONDS - (ns.now() - (shownAt or 0))), showNext)
+
+  local function write(field, value, x, y, width, color, align)
+    if not value or value == "" then field:SetText("") field:Hide() return 0 end
+    field:ClearAllPoints()
+    field:SetPoint("TOPLEFT", x, -y)
+    field:SetWidth(width)
+    field:SetJustifyH(align or "LEFT")
+    field:SetTextColor(unpack(color))
+    field:SetText(value)
+    field:Show()
+    return math.ceil(field:GetStringHeight())
   end
+
+  local function paint(f, item, mode, combined)
+    local style = kinds[item.kind]
+    local feat, banner, small = mode == "feat", mode == "banner", mode == "small"
+    local wide = banner or feat
+    local w = feat and 554 or banner and 520 or mode == "strip" and 440 or 342
+    local x = feat and 22 or banner and 87 or small and 38 or 47
+    local width = w - x - (feat and x or wide and 18 or 12)
+    local y = feat and 32 or banner and 14 or small and 8 or 10
+    local align = feat and "CENTER" or "LEFT"
+    local tint = style[2]
+    local bg = item.kind == "sos" and { .20, .073, .072 } or INSET
+    f:SetBackdropColor(bg[1], bg[2], bg[3], prefs().opacity / 100)
+    f:SetBackdropBorderColor(unpack(item.kind == "sos" and red or wide and BRASS or BORDER))
+    UI.SetIcon(f.symbol, style[1], tint)
+    if f.headingFont then f.header:SetFont(f.headingFont, feat and 23 or 12, f.headingFlags) end
+    if f.font then
+      local size = feat and item.kind == "max" and 24 or wide and 19 or small and 13 or 15
+      f.text:SetFont(f.font, size, f.flags)
+    end
+    local header = not small and item.header
+    local reward = item.reward
+    local split = banner and reward and #reward <= 34 and #item.header <= 24
+    local hh = write(f.header, header, x, y, split and width * .48 or width, tint, align)
+    if split then
+      local rh = write(f.reward, reward, x + width * .49, y, width * .51, GOLD, "RIGHT")
+      hh = math.max(hh, rh)
+    else
+      f.reward:Hide()
+    end
+    if hh > 0 then y = y + hh + (wide and 6 or 3) end
+    local body = combined or (wide and item.text or small and item.summary or item.short or item.text)
+    y = y + write(f.text, body, x, y, width, paper, align)
+    if not split and reward then y = y + 4 + write(f.reward, reward, x, y + 4, width, GOLD, align) end
+    local footer = not small and item.footer
+    local pin = footer and footer ~= "" and UI.HasArt and not feat
+    if pin then at(f.pin, x, y + 5) f.pin:Show() else f.pin:Hide() end
+    local indent = pin and 17 or 0
+    local fh = write(f.footer, footer, x + indent, y + 5, width - indent, SOFT, align)
+    if fh > 0 then y = y + fh + 5 end
+    local h = math.max(banner and 92 or feat and 106 or 35, y + (wide and 15 or 9))
+    f.mode, f.w, f.h = mode, w, h
+    f:SetSize(w, h)
+    decorate(f, mode, tint, w, h, x)
+  end
+
+  -- Le temps appartient à l'événement, pas au cadre. Une correction ou un changement de place
+  -- conserve l'échéance initiale et ne rejoue ni le son ni le fondu d'entrée.
+  local live, trial = { feed = {} }, nil
+  local frames, feedFrames, log = {}, {}, {}
+  local function trace(action, item)
+    local text = (item.label or item.header):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+    log[#log + 1] = { t = ns.now(), action = action, text = ns.Cut(text, 60) }
+    if #log > 8 then table.remove(log, 1) end
+    ns.Trace("popup %s : %s", action, text)
+  end
+
+  function UI.ToastSource()
+    if #log == 0 then return "aucun popup cette session" end
+    local parts = {}
+    for i, e in ipairs(log) do
+      parts[i] = string.format("il y a %d s %s « %s »", ns.now() - e.t, e.action, e.text)
+    end
+    return table.concat(parts, " ; ") .. string.format(" · fil : %d", #live.feed)
+  end
+
+  local function fade(f)
+    local now, item = clock(), f.item
+    local alpha = math.min(1, (now - item.start) / .2, (item.stop - now) / .45)
+    f:SetAlpha(math.max(0, alpha))
+  end
+
+  local function show(pool, id, name, item, mode, combined)
+    local f = pool[id]
+    if not item then
+      if f then f:Hide() f:SetScript("OnUpdate", nil) f.item = nil end
+      return
+    end
+    if not f then f = plate(name) pool[id] = f end
+    f:SetFrameStrata(trial and "FULLSCREEN_DIALOG" or "HIGH")
+    f.item = item
+    paint(f, item, mode, combined)
+    if prefs().animate then
+      fade(f)
+      f:SetScript("OnUpdate", fade)
+    else
+      f:SetScript("OnUpdate", nil)
+      f:SetAlpha(1)
+    end
+    f:Show()
+    return f
+  end
+
+  -- Les deux positions sont des fractions de la surface disponible. Les groupes restent à l'écran
+  -- quand on change de résolution, d'échelle ou lorsqu'une phrase prend une ligne supplémentaire.
+  local function bounds()
+    return UIParent:GetWidth(), UIParent:GetHeight()
+  end
+  local function clamp(n, lo, hi) return math.max(lo, math.min(n, hi)) end
+  local function origin(slot, w, h)
+    local sw, sh = bounds()
+    local point = prefs()[slot]
+    local x, y
+    if type(point) == "table" then
+      x, y = (tonumber(point.x) or .5) * (sw - w), (tonumber(point.y) or .1) * (sh - h)
+    elseif slot == "main" then
+      x, y = (sw - w) * .5, sh * .09
+    else
+      x, y = sw - w - 26, math.max(182, sh * .20)
+    end
+    return clamp(x, 6, sw - w - 6), clamp(y, 6, sh - h - 6)
+  end
+
+  local function sizeOf(group)
+    local w, h = 0, 0
+    for i, f in ipairs(group) do
+      w, h = math.max(w, f.w), h + f.h + (i > 1 and 7 or 0)
+    end
+    return w, h
+  end
+
+  local function position(group, x, y, w, scale, right)
+    for _, f in ipairs(group) do
+      f:SetScale(scale)
+      f:ClearAllPoints()
+      local dx = (w - f.w) * (right and 1 or .5)
+      f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x / scale + dx, -y / scale)
+      y = y + (f.h + 7) * scale
+    end
+  end
+
+  local function layout(center, side)
+    local sw, sh = bounds()
+    local w, h = sizeOf(center)
+    local fw, fh = sizeOf(side)
+    local scale = math.min(prefs().scale / 100, (sw - 18) / math.max(1, w, fw), (sh - 20) / math.max(1, h, fh))
+    local x, y = origin("main", w * scale, h * scale)
+    local fx, fy = origin("side", fw * scale, fh * scale)
+    if w > 0 and fw > 0 and x < fx + fw * scale + 8 and fx < x + w * scale + 8
+      and fy < y + h * scale + 12 and y < fy + fh * scale + 12 then
+      scale = math.min(scale, (sh - 24) / (h + fh))
+      x, y = origin("main", w * scale, h * scale)
+      fx = origin("side", fw * scale, fh * scale)
+      if y >= fh * scale + 18 and y + (h + fh) * scale + 18 > sh then
+        fy = y - fh * scale - 12
+      else
+        y = math.min(y, sh - (h + fh) * scale - 18)
+        fy = y + h * scale + 12
+      end
+    end
+    position(center, x, y, w, scale, false)
+    position(side, fx, fy, fw, scale, true)
+  end
+
+  -- Un SOS peut coïncider avec la victoire et la série d'un même chasseur.
+  -- Ne réunir les deux lignes que si la victime et au moins un participant concordent.
+  local function sameKill(streak, item)
+    if item.kind ~= "kill" or not streak.victim or streak.victim == "" or item.victim ~= streak.victim then return false end
+    for _, hunter in ipairs(streak.hunters) do
+      for _, other in ipairs(item.hunters) do if hunter.name == other.name then return true end end
+    end
+    return false
+  end
+
+  local function render()
+    local state = trial or live
+    local center, side = {}, {}
+    local main, sos, streak = state.main, state.sos, state.streak
+    if sos then
+      center[1] = show(frames, "sos", "WoWForeverGuildeAlert", sos, "banner")
+    else
+      show(frames, "sos")
+    end
+    local reduce = main and (sos or compact() and kinds[main.kind][3] < kinds.max[3])
+    -- Le niveau 60 joue son animation une seule fois, y compris en aperçu silencieux.
+    if not main or main.kind ~= "max" or reduce or not prefs().animate then
+      Notices.StopAnimation()
+    elseif not main.animated then
+      main.animated = true
+      UI.ShowLevelMaxAnim(trial ~= nil)
+    end
+    local mode = main and (kinds[main.kind][4] and "feat" or "banner")
+    if main and not reduce then
+      center[1] = show(frames, "main", "WoWForeverGuildeDeath", main, mode)
+    else
+      show(frames, "main")
+    end
+    -- La dernière victoire occupe la bannière libre, même en combat. Les précédentes
+    -- gardent leur place dans le fil et leur échéance initiale.
+    local first = 1
+    local latest = state.feed[1]
+    if #center == 0 and latest and latest.kind == "kill" then
+      center[1] = show(feedFrames, 1, "WoWForeverGuildeFeed1", latest, "banner")
+      first = 2
+    end
+    local joined
+    if streak then
+      local big = #center == 0 and not compact()
+      if sos then
+        for _, row in ipairs(state.feed) do
+          if sameKill(streak, row) then joined = row break end
+        end
+      end
+      local f = show(frames, "streak", "WoWForeverGuildeStreak", streak, big and "feat" or "strip",
+        joined and joined.short)
+      f.title, f.names = f.header, f.text
+      center[#center + 1] = f
+    else
+      show(frames, "streak")
+    end
+    local rows = {}
+    if reduce then rows[1] = main end
+    for i = first, #state.feed do
+      local item = state.feed[i]
+      if item ~= joined then rows[#rows + 1] = item end
+    end
+    for i = first, ns.Data.NOTICE_ROWS do
+      local item = rows[i - first + 1]
+      local f = show(feedFrames, i, "WoWForeverGuildeFeed" .. i, item, (i == 1 or item == main) and "feed" or "small")
+      if f then side[#side + 1] = f end
+    end
+    layout(center, side)
+  end
+
+  local function cancelTrial()
+    if trial and trial.timer then trial.timer:Cancel() end
+    trial = nil
+  end
+
+  local function remove(item)
+    if not item then return end
+    if item.timer then item.timer:Cancel() end
+    for _, slot in ipairs({ "main", "streak", "sos" }) do
+      if live[slot] == item then live[slot] = nil return end
+    end
+    for i, old in ipairs(live.feed) do
+      if item == old then table.remove(live.feed, i) return end
+    end
+  end
+
+  local function feed(item)
+    table.insert(live.feed, 1, item)
+    if #live.feed > ns.Data.NOTICE_ROWS then
+      local last = live.feed[#live.feed]
+      trace("sorti du fil", last)
+      remove(last)
+    end
+  end
+
+  local function lookup(key)
+    if not key then return end
+    if live.main and live.main.key == key then return live.main end
+    for _, item in ipairs(live.feed) do if item.key == key then return item end end
+  end
+
+  function UI.ToastPending(key) return lookup(key) ~= nil end
+
+  local function start(item)
+    item.start = clock()
+    local duration = seconds[item.kind] * prefs().duration / 100
+    item.stop = item.start + duration
+    item.timer = C_Timer.NewTimer(duration, function()
+      remove(item)
+      render()
+    end)
+  end
+
+  -- La clé stable du collecteur permet de compléter le nom ou les chasseurs au même endroit.
+  -- Une prime en vue devance toute annonce ordinaire. Le SOS dispose de son propre emplacement.
+  function Notices.Push(item, updateOnly)
+    local old = item.kind == "streak" and updateOnly and live.streak or lookup(item.key)
+    if not old and updateOnly then return end
+    cancelTrial()
+    if old then
+      local changed = old.kind ~= item.kind
+      for k in pairs(old) do
+        if k ~= "timer" and k ~= "start" and k ~= "stop" then old[k] = nil end
+      end
+      for k, v in pairs(item) do old[k] = v end
+      if changed then old.timer:Cancel() start(old) end
+      trace("corrigé sur place", old)
+      render()
+      if not changed then return end
+    else
+      start(item)
+      if item.kind == "sos" or item.kind == "streak" then
+        remove(live[item.kind])
+        live[item.kind] = item
+      elseif item.kind == "kill" or (live.main and kinds[live.main.kind][3] > kinds[item.kind][3]) then
+        feed(item)
+      else
+        if live.main then feed(live.main) end
+        live.main = item
+      end
+      trace("affiché", item)
+      render()
+    end
+    if item.beep and PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING, "Master") end
+  end
+
+  function UI.HideAlert()
+    remove(live.sos)
+    render()
+  end
+
+  function UI.ShowAlert(peer, text)
+    local _, count = ns.Positions.LatestAlert(peer.map)
+    local place = ns.Positions.Where(peer)
+    Notices.Push({ kind = "sos", header = L.SOS_TITLE .. (count > 1 and string.format(L.SOS_OTHERS, count - 1) or ""),
+      text = text, footer = place ~= "" and place or L.WHERE_UNKNOWN, beep = true })
+  end
+
+  function UI.ShowSeen(id, text, place, reward, description)
+    Notices.Push({ kind = "seen", key = "seen:" .. id, header = title(L.BOUNTY_SEEN_HEADER),
+      text = text, footer = place, reward = reward, label = description, beep = ns.db.settings.soundDeaths })
+  end
+
+  -- Essais isolés : aucun appel aux collecteurs, aux voix, au chat ou à l'historique.
+  local samples = {
+    { kind = "pvp", header = L.NOTICE_PVP, text = "Aelwen a tenté un truc. Korrak a dit non.",
+      short = "Korrak a tué Aelwen", reward = "Wanted · 8 points sur Korrak", footer = "Mage · Niv. 54 · Vallée de Strangleronce" },
+    { kind = "death", header = title(L.DEATH_HEADER), text = "Aelwen vient de perdre un 1v1 contre une chute. Respect.",
+      short = "Aelwen · Chute", footer = "Mage · Niv. 54 · Mille pointes" },
+    { kind = "kill", header = title(L.KILL_HEADER), text = "Korrak a croisé Thoran et Lyss. Mauvaise idée.",
+      short = "Thoran et Lyss ont vaincu Korrak", footer = "Vallée de Strangleronce" },
+    { kind = "seen", header = title(L.BOUNTY_SEEN_HEADER), reward = "50 po par kill",
+      text = "Korrak repéré par Lyss", footer = "Féralas · Camp Mojache" },
+    { kind = "bounty", header = title(L.BOUNTY_HEADER), text = "Thoran rappelle à Korrak que la guilde a de la mémoire.",
+      short = "Thoran a vaincu Korrak", reward = "2 points Wanted", footer = "Féralas" },
+    { kind = "big", header = L.NOTICE_BIG, text = "Thoran vient d’encaisser la prime sur Korrak. Justice est faite.",
+      reward = "8 points Wanted", footer = "Féralas" },
+    { kind = "level", header = title(L.LEVEL_HEADER), text = "Ding ! Aelwen passe niveau 55.", footer = "Mage · Berceau-de-l’Hiver" },
+    { kind = "max", header = L.NOTICE_MAX, text = "Aelwen te rickroll en passant level 60, GG !", footer = "Mage · Maleterres de l’Est" },
+    { kind = "streak", header = L.STREAK_triple, text = "Thoran et Lyss" },
+    { kind = "sos", header = L.SOS_TITLE, text = "Aelwen se fait attaquer par Fenrik", footer = "Féralas · Camp Mojache" },
+    { kind = "rush", header = L.NOTICE_RUSH },
+  }
+  local function example(index)
+    local item = {}
+    for k, v in pairs(samples[index]) do
+      if k == "text" or k == "short" then
+        v = v:gsub("Aelwen", ns.ClassColored("Aelwen", "MAGE")):gsub("Lyss", ns.ClassColored("Lyss", "ROGUE"))
+          :gsub("Thoran", ns.ClassColored("Thoran", "HUNTER")):gsub("Korrak", "|cffffae98Korrak|r")
+      end
+      item[k] = v
+    end
+    item.start = clock()
+    item.stop = item.start + seconds[item.kind] * prefs().duration / 100
+    return item
+  end
+  local function test(index)
+    if live.sos or live.main or live.streak or #live.feed > 0 then ns.Print(L.NOTICE_BUSY) return end
+    cancelTrial()
+    trial = { feed = {} }
+    local kind = samples[index].kind
+    if kind == "sos" or kind == "rush" then trial.sos = example(10) end
+    if kind == "streak" or kind == "rush" then trial.streak = example(9) end
+    if kind == "kill" then
+      trial.feed[1] = example(index)
+    elseif kind == "rush" then
+      trial.streak.text = example(3).short
+    elseif not trial.sos and not trial.streak then
+      trial.main = example(index)
+    end
+    local duration = (seconds[kind] or seconds.sos) * prefs().duration / 100
+    trial.timer = C_Timer.NewTimer(duration, function() trial = nil render() end)
+    render()
+  end
+
+  local editor
+  local function openEditor()
+    if fighting() then ns.Print(L.NOTICE_LOCKED) return end
+    cancelTrial()
+    render()
+    if not editor then
+      editor = CreateFrame("Frame", "WoWForeverGuildeNoticeEditor", UIParent, "BackdropTemplate")
+      editor:SetSize(466, 50)
+      editor:SetPoint("BOTTOM", 0, 72)
+      editor:SetFrameStrata("DIALOG")
+      surface(editor, SURFACE, BRASS)
+      label(editor, L.NOTICE_DRAG, 12, 16, 329, "GameFontHighlightSmall")
+      editor.done = makeButton(editor, L.NOTICE_DONE, 99, "primary")
+      editor.done:SetPoint("RIGHT", -10, 0)
+      editor.done:SetScript("OnClick", function() editor:Hide() end)
+      tinsert(UISpecialFrames, "WoWForeverGuildeNoticeEditor")
+      for _, spec in ipairs({ { "main", L.NOTICE_MAIN, 520, 96 }, { "side", L.NOTICE_FEED, 342, 84 } }) do
+        local slot, name, w, h = unpack(spec)
+        local f = CreateFrame("Frame", nil, editor, "BackdropTemplate")
+        editor[slot] = f
+        surface(f, INSET, GOLD)
+        f:SetSize(w, h)
+        f:SetMovable(true)
+        f:SetClampedToScreen(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        label(f, name, 12, h / 2 - 8, w - 24, "GameFontNormal", "CENTER")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", function(self)
+          self:StopMovingOrSizing()
+          local sw, sh = bounds()
+          local scale = prefs().scale / 100
+          local x, y = self:GetLeft() * scale, sh - self:GetTop() * scale
+          prefs()[slot] = { x = clamp(x / math.max(1, sw - w * scale), 0, 1),
+                            y = clamp(y / math.max(1, sh - h * scale), 0, 1) }
+          render()
+        end)
+        f.place = function()
+          local scale = prefs().scale / 100
+          local x, y = origin(slot, w * scale, h * scale)
+          f:SetScale(scale)
+          f:ClearAllPoints()
+          f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x / scale, -y / scale)
+          f:Show()
+        end
+      end
+      editor:SetScript("OnHide", function()
+        editor.main:StopMovingOrSizing()
+        editor.side:StopMovingOrSizing()
+        if not fighting() then UI.OpenAnnouncements() end
+      end)
+    end
+    window:Hide()
+    editor:Show()
+    editor.main.place()
+    editor.side.place()
+  end
+
+  function Notices.BuildSettings(panel)
+    local g = CreateFrame("Frame", nil, panel)
+    g:SetAllPoints(panel)
+    local function button(text, width, x, y, click, style)
+      local b = makeButton(g, text, width, style)
+      b:SetPoint("TOPLEFT", x, -y)
+      b:SetScript("OnClick", click)
+      return b
+    end
+    local function step(key, caption, y, delta, lo, hi)
+      label(g, caption, 22, y + 7, 168, "GameFontHighlight")
+      local value = label(g, "", 224, y + 7, 71, "GameFontNormal", "CENTER")
+      local function change(n)
+        prefs()[key] = clamp(prefs()[key] + n, lo, hi)
+        g.refresh()
+        if trial then test(g.index) else render() end
+      end
+      g[key] = { text = value,
+        minus = button("−", 28, 196, y, function() change(-delta) end),
+        plus = button("+", 28, 295, y, function() change(delta) end) }
+    end
+    step("scale", L.NOTICE_SCALE, 123, 5, 75, 150)
+    step("opacity", L.NOTICE_OPACITY, 160, 5, 20, 100)
+    step("duration", L.NOTICE_TIME, 197, 25, 50, 200)
+    local function toggle(key, text, y)
+      local c = makeCheck(g, text, function() return prefs()[key] end, function(on)
+        prefs()[key] = on
+        if trial and key == "animate" then test(g.index) else render() end
+      end)
+      c:SetPoint("TOPLEFT", 367, -y)
+      c:SetHitRectInsets(0, -270, 0, 0)
+      g[key] = c
+    end
+    toggle("compact", L.NOTICE_COMPACT, 124)
+    toggle("animate", L.NOTICE_ANIMATE, 161)
+    g.edit = button(L.NOTICE_MOVE, 288, 369, 197, openEditor)
+    rect(g, 16, 239, 664, 1, BORDER)
+    g.index = 1
+    g.choice = label(g, "", 55, 261, 235, "GameFontNormal", "CENTER")
+    local function selectSample(delta)
+      g.index = (g.index + delta - 1) % #samples + 1
+      g.refresh()
+    end
+    g.prev = button("<", 30, 22, 254, function() selectSample(-1) end)
+    g.next = button(">", 30, 293, 254, function() selectSample(1) end)
+    g.test = button(L.NOTICE_TEST, 288, 369, 254, function() test(g.index) end, "primary")
+    label(g, L.NOTICE_HINT, 23, 294, 644, nil, nil, true)
+    g.reset = button(L.NOTICE_RESET, 288, 369, 335, function()
+      ns.db.settings.notices = { scale = 100, opacity = 95, duration = 100, animate = true, compact = true }
+      cancelTrial()
+      g.refresh()
+      render()
+    end)
+    g.refresh = function()
+      for _, key in ipairs({ "scale", "opacity", "duration" }) do g[key].text:SetText(prefs()[key] .. " %") end
+      g.animate:SetChecked(prefs().animate)
+      g.compact:SetChecked(prefs().compact)
+      g.choice:SetText(samples[g.index].header)
+    end
+    g:Hide()
+    return g
+  end
+
+  local listener = CreateFrame("Frame")
+  listener:RegisterEvent("PLAYER_REGEN_DISABLED")
+  listener:RegisterEvent("PLAYER_REGEN_ENABLED")
+  listener:RegisterEvent("DISPLAY_SIZE_CHANGED")
+  listener:RegisterEvent("UI_SCALE_CHANGED")
+  listener:SetScript("OnEvent", function(_, event)
+    if not ns.db then return end
+    if event == "PLAYER_REGEN_DISABLED" and editor and editor:IsShown() then editor:Hide() end
+    render()
+  end)
 end
 
---- Avis de décès. La phrase (ns.DeathPhrase) arrive prête, noms colorés ; le pied donne les faits : niveau, classe,
---- lieu, et pour une mort PvP la mention ou la prime. `wanted` : l'entrée du tueur dans le tableau Wanted quand
---- c'est un joueur recherché ; avec les alertes Wanted cochées, le pied porte sa prime (un seul cadre, pas deux).
---- `quiet` : noté dans l'historique sans popup (« Afficher les morts des autres » décoché).
+--- Les transmissions et le journal gardent les phrases d'origine. Le fil utilise les noms structurés.
 function UI.ShowDeath(info, phrase, wanted, quiet)
   local parts = {}
   if (info.level or 0) > 0 then parts[#parts + 1] = string.format(L.DEATH_LEVEL, info.level) end
@@ -1381,20 +1896,26 @@ function UI.ShowDeath(info, phrase, wanted, quiet)
   if class ~= "" then parts[#parts + 1] = class end
   local place = (info.zone and info.zone ~= "") and info.zone or (info.sub or "")
   if place ~= "" then parts[#parts + 1] = place end
-  local header = L.DEATH_HEADER
+  local footer = table.concat(parts, " · ")
+  local reward
   if wanted and ns.db.settings.wantedAlerts then
-    header = L.DEATH_WANTED_HEADER
-    parts[#parts + 1] = string.format(L.DEATH_WANTED, ns.Points(wanted.points), wanted.name or info.killer or "?")
+    local points, who = ns.Points(wanted.points), wanted.name or info.killer or "?"
+    reward = string.format(L.NOTICE_WANTED, points, who)
+    parts[#parts + 1] = string.format(L.DEATH_WANTED, points, who)
   elseif info.player then
-    -- Mort PvP : toujours dite « WANTED », même sans les alertes Wanted (alors sans la prime).
-    header = L.DEATH_WANTED_HEADER
     parts[#parts + 1] = L.DEATH_PVP
   end
-  local label = string.format(L.DEATH_LOG, ns.DeathName(info), info.killer or "")
-  local footer, key = table.concat(parts, " · "), "mort:" .. tostring(info.name)
-  UI.Remember("death", key, phrase, footer)
+  local key = "mort:" .. tostring(info.name)
+  UI.Remember("death", key, phrase, table.concat(parts, " · "))
   if quiet then return end
-  UI.ShowToast(header, phrase, footer, { 1, 0.35, 0.24 }, ns.db.settings.soundDeaths, key, label)
+  local player = ns.ClassColored(ns.DeathName(info), info.class)
+  local killer = info.killer and info.killer ~= "" and info.killer or L.KILLER_UNKNOWN
+  local short = info.player and string.format(L.NOTICE_KILL, ns.ClassColored(killer, info.kclass), player)
+    or player .. " · " .. killer
+  Notices.Push({ kind = info.player and "pvp" or "death", key = key,
+    header = info.player and L.NOTICE_PVP or Notices.Title(L.DEATH_HEADER), text = phrase, short = short,
+    footer = footer, reward = reward, beep = ns.db.settings.soundDeaths,
+    label = string.format(L.DEATH_LOG, ns.DeathName(info), info.killer or "") })
 end
 
 --- Son d'une montée de niveau : au niveau maximum la voix `levelMax` du dossier Sounds, sinon, ou si
@@ -1422,7 +1943,6 @@ local function buildMaxAnim()
   maxAnim = CreateFrame("Frame", "WoWForeverGuildeLevelMax", UIParent)
   maxAnim:SetSize(a.size, a.size)
   maxAnim:SetPoint("CENTER", 0, 0)
-  maxAnim:SetFrameStrata("MEDIUM")
   maxAnim:EnableMouse(false)
   maxAnim.tex = maxAnim:CreateTexture(nil, "ARTWORK")
   maxAnim.tex:SetAllPoints()
@@ -1442,8 +1962,9 @@ local function buildMaxAnim()
 end
 
 --- Joue l'animation du niveau maximum (repart du début si elle tourne déjà). Texture absente : rien.
-function UI.ShowLevelMaxAnim()
+function UI.ShowLevelMaxAnim(preview)
   if not maxAnim then buildMaxAnim() end
+  maxAnim:SetFrameStrata(preview and "FULLSCREEN" or "MEDIUM")
   local ok, loaded = pcall(maxAnim.tex.SetTexture, maxAnim.tex, ns.Data.LEVEL_MAX_ANIM.texture)
   if not ok or loaded == false then
     maxAnim:Hide()
@@ -1454,6 +1975,10 @@ function UI.ShowLevelMaxAnim()
   setAnimFrame(0)
   maxAnim:SetAlpha(0)
   maxAnim:Show()
+end
+
+function Notices.StopAnimation()
+  if maxAnim then maxAnim:Hide() end
 end
 
 --- Montée de niveau d'un membre. Bleu, avec le son de niveau (case « Jouer un son… »). La phrase (Levels.Phrase) arrive prête ; le pied donne la classe
@@ -1472,59 +1997,31 @@ function UI.ShowLevel(info, phrase, quiet, rehearsal, mine)
   if ns.db.settings.soundLevels then
     if not mine then UI.PlayLevelSound(info.level) elseif max then UI.PlayVoice("levelMax") end
   end
-  if max then UI.ShowLevelMaxAnim() end
-  local label = string.format(L.LEVEL_LOG, ns.DeathName(info), info.level)
-  local scale = (info.level or 0) >= ns.Data.MAX_LEVEL and ns.Data.LEVEL_MAX_FONT_SCALE or nil
-  UI.ShowToast(L.LEVEL_HEADER, phrase, footer, { 0.4, 0.78, 1 }, false, key, label, scale)
+
+  Notices.Push({ kind = max and "max" or "level", key = key, text = phrase, footer = footer,
+    header = max and L.NOTICE_MAX or Notices.Title(L.LEVEL_HEADER),
+    short = string.format(L.LEVEL_LOG, ns.ClassColored(ns.DeathName(info), info.class), info.level),
+    label = string.format(L.LEVEL_LOG, ns.DeathName(info), info.level) })
 end
 
--- Les SOS ont leur propre bandeau non interactif, hors de la file des annonces ordinaires.
-local alertFrame
-
-function UI.HideAlert()
-  if alertFrame then
-    if alertFrame.timer then alertFrame.timer:Cancel() alertFrame.timer = nil end
-    alertFrame:Hide()
-  end
-end
-
-function UI.ShowAlert(peer, text)
-  if not alertFrame then
-    local f = CreateFrame("Frame", "WoWForeverGuildeAlert", UIParent, "BackdropTemplate")
-    f:SetSize(486, 62)
-    f:SetPoint("TOP", 0, -238)
-    f:SetFrameStrata("HIGH")
-    f:EnableMouse(false)
-    surface(f, { .19, .085, .08 }, { .73, .32, .22 })
-    icon(f, "swords", 12, 16, 28, { 1, .62, .42 })
-    f.header = label(f, "", 52, 6, 426, "GameFontNormal")
-    f.text = label(f, "", 52, 23, 426, "GameFontHighlight")
-    f.footer = label(f, "", 52, 41, 426)
-    alertFrame = f
-  end
-  UI.HideAlert()
-  local _, count = ns.Positions.LatestAlert(peer.map)
-  alertFrame.header:SetText(L.SOS_TITLE .. (count > 1 and string.format(L.SOS_OTHERS, count - 1) or ""))
-  alertFrame.text:SetText(text)
-  local place = ns.Positions.Where(peer)
-  alertFrame.footer:SetText(place ~= "" and place or L.WHERE_UNKNOWN)
-  alertFrame:Show()
-  alertFrame.timer = C_Timer.NewTimer(7, UI.HideAlert)
-  if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING, "Master") end
-end
-
---- Victoire honorable : un joueur adverse abattu par un membre (moi ou un autre), hors champ de bataille. Vert,
---- sans son (il y en a bien plus que de morts). La phrase (Wanted.KillPhrase) arrive prête ; le pied dit où.
---- `hunters` : { { name, class }, … }, tous ceux du kill ; un chasseur de plus complète le popup sur place (même clé).
---- `id` : le kill, clé du popup ; `updateOnly` : ne corrige que s'il est encore à l'écran ou en attente.
---- `quiet` : noté dans l'historique sans popup (« Afficher les morts des autres » décoché).
-function UI.ShowKill(victim, hunters, phrase, place, id, updateOnly, quiet)
+function UI.ShowKill(victim, hunters, phrase, place, id, updateOnly, quiet, victimClass)
   place = place ~= "" and place or L.WHERE_UNKNOWN
   local key = "kill:" .. tostring(id or victim)
   UI.Remember("kill", key, phrase, place)
-  if quiet or (updateOnly and not UI.ToastPending(key)) then return end
-  local label = string.format(#hunters > 1 and L.KILL_LOG_PLURAL or L.KILL_LOG, ns.Wanted.HunterNames(hunters), victim, place)
-  UI.ShowToast(L.KILL_HEADER, phrase, place, { 0.45, 0.9, 0.45 }, false, key, label)
+  if quiet then return end
+  local names = ns.Wanted.HunterNames(hunters, true)
+  local target = victimClass and victimClass ~= "" and ns.ClassColored(victim, victimClass) or victim
+  local summary
+  if #hunters > 2 then
+    local first = hunters[1]
+    for _, h in ipairs(hunters) do if h.name < first.name then first = h end end
+    summary = string.format(L.NOTICE_TEAM, ns.ClassColored(first.name, first.class), #hunters - 1, target)
+  end
+  Notices.Push({ kind = "kill", key = key, header = Notices.Title(L.KILL_HEADER), text = phrase, footer = place,
+    victim = victim, hunters = hunters, summary = summary,
+    short = string.format(#hunters > 1 and L.NOTICE_KILLS or L.NOTICE_KILL, names, target),
+    label = string.format(#hunters > 1 and L.KILL_LOG_PLURAL or L.KILL_LOG, ns.Wanted.HunterNames(hunters), victim, place) },
+    updateOnly)
 end
 
 --- Prime encaissée : un recherché abattu par un membre (moi ou un autre). Or, son si les morts en ont un. La
@@ -1546,50 +2043,21 @@ function UI.ShowBounty(entry, phrase, by, prime, place)
       beep = false
     end
   end
-  UI.ShowToast(L.BOUNTY_HEADER, phrase, footer, { 1, 0.82, 0 }, beep, nil, label)
-end
 
--- --- séries de kills : de « double kill » à « monster kill » --------------------------------------------------
---
--- Un texte à part, au-dessus des popups, hors de leur file d'attente : la voix part à l'instant du kill. Sans
--- fichier dans Sounds\, le texte s'affiche seul.
-
-local streakFrame
-
-local function buildStreak()
-  streakFrame = CreateFrame("Frame", "WoWForeverGuildeStreak", UIParent)
-  streakFrame:SetSize(900, 80)
-  streakFrame:SetPoint("TOP", 0, -24)
-  streakFrame:SetFrameStrata("HIGH")
-  streakFrame:EnableMouse(false)
-  streakFrame.title = streakFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-  streakFrame.title:SetPoint("TOP", 0, 0)
-  streakFrame.title:SetTextColor(1, 0.25, 0.15)
-  streakFrame.title:SetShadowOffset(2, -2)
-  streakFrame.names = streakFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  streakFrame.names:SetPoint("TOP", streakFrame.title, "BOTTOM", 0, -6)
-  streakFrame:Hide()
+  Notices.Push({ kind = prime >= ns.Data.BOUNTY_BIG and "big" or "bounty",
+    header = Notices.Title(L.BOUNTY_HEADER), text = phrase, footer = place, beep = beep, label = label,
+    short = string.format(L.NOTICE_KILL, by, entry.name), reward = string.format(L.NOTICE_POINTS, ns.Points(prime)) })
 end
 
 function UI.StreakSource()
   return UI.VoiceSource()
 end
 
---- Série de kills d'un ou de plusieurs chasseurs. `level` : le palier ; `fresh` : une nouvelle série (texte et
---- voix), sinon un chasseur de plus sur le texte encore affiché ; `force` : même réglages décochés (/mf serie).
-function UI.ShowStreak(level, hunters, fresh, force)
-  local s = ns.db.settings
+function UI.ShowStreak(level, hunters, fresh, force, victim)
   if not level then return end
+  local s = ns.db.settings
   if fresh and (s.soundStreaks or force) then UI.PlayVoice(level) end
   if not (s.showStreaks or force) then return end
-  if not streakFrame then buildStreak() end
-  if not fresh and not streakFrame:IsShown() then return end
-  streakFrame.title:SetText(L["STREAK_" .. level])
-  streakFrame.names:SetText(ns.Wanted.HunterNames(hunters, true))
-  if not fresh then return end
-  if streakFrame.timer then streakFrame.timer:Cancel() end
-  streakFrame:SetAlpha(0)
-  streakFrame:Show()
-  UIFrameFadeIn(streakFrame, 0.2, 0, 1)
-  streakFrame.timer = C_Timer.NewTimer(ns.Data.STREAK_SECONDS, function() streakFrame:Hide() end)
+  Notices.Push({ kind = "streak", header = L["STREAK_" .. level], text = ns.Wanted.HunterNames(hunters, true),
+    hunters = hunters, victim = victim }, not fresh)
 end

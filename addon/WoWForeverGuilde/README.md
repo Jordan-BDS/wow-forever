@@ -73,6 +73,23 @@ transporte le code jusqu'au site.
     reprend celui des décès lors de la mise à jour. Compléter `ns.CHANGELOG` dans `Locales/frFR.lua` pour
     chaque version. Un point vert et un message signalent les notes non lues (`settings.changelogSeen`).
     Diagnostic regroupe les rapports de `/mf api` et `/mf erreurs`, avec copie, relevé pour le GM et trace.
+  - **Alertes › Apparence** (`/mf annonces`) permet de déplacer séparément les bannières et le fil de combat hors combat.
+    Clique sur « Déplacer les annonces », glisse chaque cadre puis clique sur « Terminer ». Les positions sont
+    relatives à la place disponible sur l’écran. Un combat ferme l’éditeur. Les annonces elles-mêmes laissent
+    toujours passer les clics. Les réglages sont communs aux personnages du compte.
+    Choisis le type avec les flèches puis clique sur « Tester les annonces » pour essayer le rendu sans son,
+    sans message de guilde et sans entrée dans l’historique. L’aperçu du niveau 60 montre le Rickroll
+    si « Animations et fondus » est activé. Une annonce réelle interrompt le test.
+    La taille va de 75 à 150 %, l’opacité du fond de 20 à 100 % et la durée de 50 à 200 %.
+    Le mode compact en combat et les animations se désactivent indépendamment.
+  - **Annonces**. Les SOS et les primes en vue sont prioritaires (7 s). Le niveau 60 (10 s), les primes
+    d’au moins trois points Wanted (8 s) et les séries (5 s) ont un habillage de haut fait. Les autres primes
+    encaissées et les décès JcJ restent 6 s, les décès JcE et les niveaux ordinaires 5 s. La dernière victoire
+    honorable s’affiche 4 s dans la bannière centrale quand elle est libre. Les deux précédentes passent
+    dans le fil latéral. Le mode compact en combat conserve la bannière de victoire et celle du niveau 60.
+    Le fil accueille jusqu’à trois annonces, y compris les bannières
+    déplacées par une alerte prioritaire ou par le mode compact en combat. Les durées de référence sont
+    dans `ns.Data.NOTICE_SECONDS`. Les récompenses en or ou en objets restent distinctes des points Wanted.
   Les dialogues de l’addon sont affichés un par un dans leur propre fenêtre. Éviter les `StaticPopup` du jeu,
   qui empêchaient ensuite le client d’appeler `CancelLogout()`.
 - `Positions.lua`, `MapUI.lua` : partage de position. Case « Partager ma position » (cochée par défaut) : le client
@@ -100,9 +117,9 @@ transporte le code jusqu'au site.
   0.5.0 cinq champs de plus, ignorés par les anciennes versions : tueur joueur, sa classe, carte, x, y du mort.
   Joueur ou créature (`UnitIsPlayer`, secret en combat) se lit sur la cible ou le souvenir qui porte le nom du tueur,
   sinon parmi les joueurs hostiles lus dans les 10 dernières minutes (cible, survol, plaques de nom), sinon sur les
-  unités encore autour une fois mort (0.6.3 ; `/mf api` dit d'où vient la réponse). Chez les autres : toute mort
-  PvP est un avis « WANTED » (pied « mort en PvP », tueur coloré à sa classe, même phrase qu'en PvE) ; avec
-  les alertes Wanted, l'avis porte la prime (pied « prime de N points sur X »). Le pied d'un avis donne les faits,
+  unités encore autour une fois mort (0.6.3 ; `/mf api` dit d'où vient la réponse). Toute mort PvP porte la
+  mention « JcJ » et le tueur coloré à sa classe. Avec les alertes Wanted, la bannière précise la prime
+  en points et le nom du tueur. Le pied d'un avis donne les faits,
   chacun seulement s'il est connu : niveau, classe, lieu (0.6.13). En champ de bataille ou en arène
   (0.6.3) : ni annonce de mort, ni point, ni prime ; le kill compte dans « Joueurs abattus » (événement `pk` marqué
   `bg`, que le site ignore pour le tableau). L'avis porte aussi
@@ -127,19 +144,19 @@ transporte le code jusqu'au site.
   cible, au changement de cible, à la fin du combat) sans kill lu dans les 3 s : le kill compte à son nom, un même
   cadavre une fois ; deux pistes pour un même nom dans la fenêtre ne comptent qu'une fois. `/mf prime <nom>` joue le
   popup pour un nom du tableau sans rien enregistrer, et dit si le nom n'y est pas. Victoire honorable sur un
-  joueur qui n'est pas recherché (0.6.6) : message « H » aux guildiens et popup vert « Victoire honorable » chez
-  tous, hors champ de bataille et arène, avec une phrase de son propre lot (`KILL_PHRASES`, 0.6.13 : les chasseurs
-  en sont le sujet ; le pied dit où), sans son, un seul popup par
-  kill (écho et répétition du même chasseur ; un coéquipier qui annonce le même kill dans les 15 s ajoute son nom
-  au popup déjà affiché, la phrase passe au pluriel, 5 noms au plus ; le même joueur retué plus tard a son popup,
-  0.6.8 ; un popup reste 4 s au moins, le suivant attend son tour), gouverné par « Afficher les victoires honorables » ; si la victime est
+  joueur qui n'est pas recherché (0.6.6) : message « H » aux guildiens et bannière verte « Victoire honorable »
+  hors champ de bataille et arène. La bannière et l’historique affichent la phrase complète
+  (`KILL_PHRASES`). Le fil résume les noms. Le réglage « Afficher les victoires honorables » contrôle les deux
+  affichages en jeu. Un coéquipier qui annonce le même kill dans les 15 s complète l’annonce si elle est
+  encore visible et corrige l’historique.
+  La correction ne prolonge pas la durée d’affichage. Si la victime est
   recherchée chez celui qui reçoit, c'est une prime encaissée. **Séries de kills** (0.7.2) : un kill à moins de
   18 s du précédent prolonge la série du chasseur (double kill, triple kill, killing spree, dominating, rampage, unstoppable, monster
   kill à 8 et au-delà),
   hors champ de bataille et arène. Chacun compte ses propres kills et porte sa série dans le dernier champ de son
   « K » ou de son « H » (absent sous 2, ignoré des versions d'avant) ; un kill qui prolonge une série est annoncé
-  même si son popup est déjà passé par un coéquipier. Chez tous : un texte en haut de l'écran pendant 5 s, hors de
-  la file des popups, et la voix du palier (fichiers mp3 du dossier `Sounds`, table `ns.Data.VOICES` ; une voix
+  même si son popup est déjà passé par un coéquipier. Le palier s’affiche en haut de l’écran pendant 5 s
+  et déclenche sa voix (fichiers mp3 du dossier `Sounds`, table `ns.Data.VOICES` ; une voix
   coupe la précédente). Un fichier ajouté n'est lu qu'après relance du jeu ; le compagnon ne retire rien du dossier
   `Sounds` lors d'une mise à jour ; sans fichier, le texte seul. Prime encaissée : `wicked-sick.mp3` ou
   `godlike.mp3` (l'un des deux, tiré d'après la phrase du popup, donc le même chez tous), ou
@@ -152,7 +169,7 @@ transporte le code jusqu'au site.
   rien 45 s après le kill ; `/mf api` dit ce qu'a donné le dernier envoi et combien on en a reçu. Journal des
   kills (0.6.9) : chaque piste (message, compteur, cadavre, en combat ou non), ce qu'elle a donné (popup, « H »
   accepté ou refusé, « sans nom ») et chaque « K » ou « H » reçu, 14 lignes par session, affiché par `/mf api`
-  avec les derniers popups (affiché, mis en attente, sorti de la file) et noté parmi les relevés (à part des erreurs, envoyés au site avec elles) à la déconnexion
+  avec les dernières annonces (affichage, correction, sortie du fil) et noté parmi les relevés (à part des erreurs, envoyés au site avec elles) à la déconnexion
   (où = « vh ») pour le GM. Le popup « Prime
   encaissée » s'affiche chez le chasseur et chez les guildiens qui reçoivent le « K », alertes Wanted cochées ou non
   (0.6.4 ; la case ne gouverne que la ligne de chat, la prime dans l'avis de décès et les têtes de mort). Chaque kill de

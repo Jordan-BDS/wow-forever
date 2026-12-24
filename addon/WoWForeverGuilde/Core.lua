@@ -7,7 +7,7 @@ ns.ADDON = ADDON
 -- le client ne lit le .toc qu'à son lancement, alors qu'un /reload relit ce fichier. Après une mise à jour copiée
 -- pendant que le jeu tourne, le .toc en mémoire donne encore l'ancien numéro (ns.TOC_VERSION) : l'addon se
 -- croirait en retard et redemanderait sans fin de recharger.
-local CODE_VERSION = "0.9.1"
+local CODE_VERSION = "0.10.0"
 do
   local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
   ns.TOC_VERSION = meta and meta(ADDON, "Version") or nil
@@ -513,6 +513,7 @@ SlashCmdList.WOWFOREVERGUILDE = function(raw)
   elseif (msg == "historique" or msg == "histo") and ns.UI then ns.UI.Toggle("history")
   elseif (msg == "collecte" or msg == "collect") and ns.UI then ns.UI.Toggle("collect")
   elseif (msg == "reglages" or msg == "réglages" or msg == "options") and ns.UI then ns.UI.Toggle("settings")
+  elseif msg == "annonces" and ns.UI then ns.UI.OpenAnnouncements()
   elseif msg == "sos" then ns.Positions.SOS()
   elseif msg == "erreurs" or msg == "errors" then ns.PrintErrors()
   elseif msg == "api" then ns.Safe("diagnostic", ns.Diagnostic)

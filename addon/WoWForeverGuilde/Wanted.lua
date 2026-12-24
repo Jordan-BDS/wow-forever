@@ -617,14 +617,14 @@ function Wanted.ShowStreak(guid, by, byClass, n, victim, killT)
       if not known and #popup.hunters < ns.Data.WANTED_HUNTERS_KEPT then
         popup.hunters[#popup.hunters + 1] = { name = by, class = byClass }
         if popup.victim == "" then popup.victim = victim end
-        ns.UI.ShowStreak(Wanted.StreakLevel(n), popup.hunters, false)
+        ns.UI.ShowStreak(Wanted.StreakLevel(n), popup.hunters, false, false, popup.victim)
       end
       return false
     end
   end
   streakPopup = { victim = victim, level = n, t = now, hunters = { { name = by, class = byClass } } }
   logKill("série de %s : %s (%d)", tostring(by), Wanted.StreakLevel(n), n)
-  ns.UI.ShowStreak(Wanted.StreakLevel(n), streakPopup.hunters, true)
+  ns.UI.ShowStreak(Wanted.StreakLevel(n), streakPopup.hunters, true, false, victim)
   return true
 end
 
@@ -839,9 +839,9 @@ local function announceHonor(victim, victimClass, by, byClass, zone, sub, guid, 
     if changed and ns.UI and ns.UI.ShowKill then
       local shownName = popup.name ~= "" and popup.name or L.SOMEONE
       local phrase = Wanted.KillPhrase(shownName, popup.class, hunters, popup.template)
-      -- Hors de sa fenêtre, le popup a fait son temps : on le corrige s'il est encore là, sans le rejouer.
+      -- Le journal conserve aussi les corrections reçues après la disparition de la ligne du fil.
       -- Popup décoché : le kill est quand même noté dans l'historique de /mf.
-      ns.UI.ShowKill(shownName, hunters, phrase, popup.place, popup.id, popup ~= recent, not ns.db.settings.showKills)
+      ns.UI.ShowKill(shownName, hunters, phrase, popup.place, popup.id, true, not ns.db.settings.showKills, popup.class)
     end
     return false, named
   end
@@ -854,7 +854,7 @@ local function announceHonor(victim, victimClass, by, byClass, zone, sub, guid, 
   popup.hunters, popup.class, popup.place, popup.template = hunters, victimClass, place, template
   popup.seedGuid = seed and guid or nil
   if ns.UI and ns.UI.ShowKill then
-    ns.UI.ShowKill(shownName, popup.hunters, phrase, place, popup.id, false, not ns.db.settings.showKills)
+    ns.UI.ShowKill(shownName, popup.hunters, phrase, place, popup.id, false, not ns.db.settings.showKills, victimClass)
   end
   return true
 end

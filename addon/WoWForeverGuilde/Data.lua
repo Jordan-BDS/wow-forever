@@ -109,7 +109,6 @@ ns.Data.WANTED_HUNTERS = 5 -- chasseurs nommés au plus dans un popup de victoir
 ns.Data.WANTED_HUNTERS_KEPT = 40 -- chasseurs retenus pour un même kill (un raid) : les premiers par ordre alphabétique sont nommés
 -- Séries de kills (0.7.2) : chaque chasseur compte les siens et porte sa série dans son « K » ou son « H ».
 ns.Data.STREAK_WINDOW = 18 -- s : un kill à moins de ce délai du précédent prolonge la série du chasseur
-ns.Data.STREAK_SECONDS = 5 -- s d'affichage du texte d'une série
 ns.Data.STREAK_MAX = 8 -- dernier palier : il se rejoue à chaque kill au-delà
 ns.Data.STREAK_LEVELS = {
   [2] = "double", [3] = "triple", [4] = "spree", [5] = "dominating", [6] = "rampage", [7] = "unstoppable",
@@ -139,10 +138,13 @@ ns.Data.LEVEL_MAX_ANIM = {
   seconds = 10, -- la durée de niveau-60.mp3
   fadeIn = 2, fadeOut = 1.5, -- s : les fondus de niveau-60.mp3 (plein volume vers 2 s, baisse à partir de 8,5 s)
 }
-ns.Data.LEVEL_MAX_FONT_SCALE = 1.6 -- la phrase du popup de niveau maximum, en plus gros (20 → 32 pt)
 ns.Data.VOICE_OVERLAP = 2 -- s : la voix d'une série vient de partir, la prime du même kill reste muette
-ns.Data.TOAST_MIN_SECONDS = 4-- s : un texte flottant reste au moins ce temps avant de céder la place au suivant
-ns.Data.TOAST_QUEUE = 5 -- textes flottants en attente au plus (les plus anciens sautent)
+-- Durées de référence des annonces. Le réglage de durée conserve les écarts entre événements.
+ns.Data.NOTICE_SECONDS = {
+  death = 5, pvp = 6, kill = 4, seen = 7, bounty = 6, big = 8,
+  level = 5, max = 10, streak = 5, sos = 7,
+}
+ns.Data.NOTICE_ROWS = 3
 ns.Data.WANTED_HANDSHAKE_DELAY = 8 -- s après la connexion avant de demander le tableau aux guildiens
 ns.Data.WANTED_ANSWER_SPREAD = 5 -- s : la réponse part entre 1 et 1 + ce délai, et seulement si personne n'a répondu
 ns.Data.WANTED_DIGEST_MAX = 40 -- ennemis dans le résumé envoyé à un membre qui se connecte
@@ -190,7 +192,6 @@ ns.Data.BOUNTY_DIGEST_MAX = 30 -- primes redites à un membre qui se connecte
 ns.Data.BOUNTY_EXPORT_MAX = 100 -- primes posées en jeu envoyées au site dans l'export
 ns.Data.DEATH_RECAP_DELAY = 1 -- s après la mort avant de lire le récapitulatif du client et d'annoncer
 ns.Data.DEATH_DEDUPE = 60 -- s : deux annonces de mort du même personnage à moins de ce délai n'en font qu'une (la mort PvP l'emporte)
-ns.Data.TOAST_SECONDS = 10 -- durée d'affichage des textes flottants (avis de décès, appel à l'aide)
 ns.Data.MAX_MOBS = 500 -- créatures distinctes gardées par personnage (clé = nom affiché)
 -- Achats et ventes à l'hôtel des ventes (Collectors/Trades.lua).
 ns.Data.TRADES_MAX = 1000 -- transactions gardées, niveau compte (les plus anciennes sortent)
