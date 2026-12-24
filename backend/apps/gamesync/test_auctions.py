@@ -37,6 +37,27 @@ def items(db):
     Item.objects.create(id=2592, name="Étoffe de laine", quality=1, icon="inv_fabric_wool_01")
 
 
+def test_quality_and_private_missing_favorites(as_user, gm, member, items, monkeypatch):
+    client = as_user(gm)
+    url = "/api/sync/auctions/"
+    Item.objects.filter(pk=2592).update(quality=0)
+    Item.objects.create(id=4306, name="Étoffe de soie", quality=3, class_id=7, subclass_id=5)
+    auctions.store_scan(gm, HOUSE, stamp(timedelta(0)), [[2589, 120, 4], [2592, 100, 1], [888, 50, 3]])
+    monkeypatch.setattr(auctions, "PAGE_SIZE", 1)
+    assert client.get(url, {"quality": 0}).json()["results"][0]["item_id"] == 2592
+    assert client.get(url, {"quality": 1}).json()["total"] == 1
+    auctions.set_item_alerts(gm, 4306, 1400, None)
+    row = client.get(url, {"favorites": 1, "quality": 3}).json()["results"][0]
+    assert row["gone"] and row["price"] is None and row["buy_price"] == 1400
+    detail = client.get(url + "items/4306/").json()
+    assert detail["favorite"] and detail["category"] == "Tissu"
+    assert client.get(url, {"quality": "01"}).json()["total"] == 3
+    assert client.get(url, {"quality": 3}).json()["total"] == 0
+    other = as_user(member)
+    assert other.get(url + "items/4306/").json()["buy_price"] is None
+    assert other.get(url, {"favorites": 1}).json()["total"] == 0
+
+
 def companion_token(user) -> str:
     pairing = services.create_pairing_code(user)
     _, token = services.pair_device(pairing.code, "PC")
@@ -628,6 +649,17 @@ class TestRecipes:
         auctions.store_scan(gm, HOUSE, stamp(timedelta(hours=1)), [[2589, 1, 1]])
         auctions.store_scan(gm, HOUSE, stamp(timedelta(0)), [[2589, 100, 3], [2996, 350, 5], [2570, 900]])
 
+    def test_recipe_catalogue_pages_and_personal_filter(self, as_user, gm, recipes, monkeypatch):
+        client = as_user(gm)
+        url = "/api/sync/auctions/recipes/"
+        auctions.set_favorite(gm, 2963, True)
+        monkeypatch.setattr(auctions, "RECIPE_RESULTS", 1)
+        data = client.get(url, {"scope": "all", "q": "couture", "page": 10}).json()
+        assert (data["total"], data["page"], data["pages"]) == (2, 2, 2)
+        assert data["results"][0]["recipe_id"] == 2963
+        assert data["houses"] and data["followed"] == 0
+        assert client.get(url, {"scope": "favorites", "q": "cape"}).json()["total"] == 0
+
     def test_favorites_are_personal_and_closed_to_visitors(self, api_client, as_user, gm, member, recipes):
         assert api_client.get("/api/sync/auctions/recipes/").status_code in (401, 403)
         assert api_client.put("/api/sync/auctions/recipes/2963/").status_code in (401, 403)
@@ -680,7 +712,7 @@ class TestRecipes:
         (row,) = data["results"]
         # Le fil n'est pas à l'HV : le coût ne compte que le rouleau, et le dit.
         assert (row["recipe_id"], row["favorite"], row["cost"], row["missing"]) == (2387, False, 350, 1)
-        assert (row["revenue"], row["profit"]) == (900, 550)
+        assert (row["revenue"], row["profit"], row["margin"]) == (900, None, None)
         assert [(r["name"], r["price"]) for r in row["reagents"]] == [
             ("Rouleau d'étoffe de lin", 350),
             ("Fil grossier", None),

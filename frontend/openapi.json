@@ -3732,6 +3732,14 @@
                     },
                     {
                         "in": "query",
+                        "name": "quality",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "rareté WoW de l’objet, de 0 à 7"
+                    },
+                    {
+                        "in": "query",
                         "name": "since",
                         "schema": {
                             "type": "string"
@@ -3983,7 +3991,7 @@
         "/api/sync/auctions/recipes/": {
             "get": {
                 "operationId": "sync_auctions_recipes_retrieve",
-                "description": "Membres : ses recettes favorites, ou celles que trouve `q`, avec le coût des composants et le prix du\nproduit au dernier scan.",
+                "description": "Coût des composants et prix du produit au dernier scan pour les recettes de la page.",
                 "parameters": [
                     {
                         "in": "query",
@@ -3995,11 +4003,29 @@
                     },
                     {
                         "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
                         "name": "q",
                         "schema": {
                             "type": "string"
                         },
                         "description": "recherche (défaut : les favorites)"
+                    },
+                    {
+                        "in": "query",
+                        "name": "scope",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "all",
+                                "favorites"
+                            ]
+                        }
                     }
                 ],
                 "tags": [

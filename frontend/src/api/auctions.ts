@@ -19,13 +19,13 @@ export type AuctionRow = {
   known: boolean;
   quality: number;
   icon_url: string;
-  /** Prix le plus bas à l'unité, en cuivre. */
-  price: number;
+  /** Prix minimum en cuivre, ou prix de référence si disparu. Null si absent des deux scans. */
+  price: number | null;
   listed: number | null;
   previous_price: number | null;
   /** Variation en % depuis le scan de référence, null si l'objet n'y était pas. */
   change: number | null;
-  /** Vrai si l'objet était au scan de référence et n'a plus aucune enchère (tris de mouvements seulement). */
+  /** Aucune enchère au dernier scan, y compris pour les favoris absents des deux scans. */
   gone: boolean;
   previous_listed: number | null;
   /** Enchères en plus ou en moins depuis le scan de référence, null si l'un des deux nombres manque. */
@@ -62,7 +62,8 @@ export type AuctionOverview = {
   favorites: number;
 };
 
-export type AuctionHistory = {
+export type AuctionHistory = Pick<AuctionRow, "favorite" | "buy_price" | "sell_price"> & {
+  category: string;
   item_id: number;
   house: string;
   name: string;
@@ -112,6 +113,7 @@ export type AuctionRoundTrip = {
 };
 
 export type AuctionFilters = {
+  quality?: number;
   house: string;
   q: string;
   sort: AuctionSort;
@@ -130,7 +132,7 @@ export const DEFAULT_AUCTION_FILTERS: AuctionFilters = {
   q: "",
   sort: "name",
   order: "asc",
-  since: "prev",
+  since: "day",
   page: 1,
   category: "",
   favorites: false,
@@ -140,8 +142,9 @@ export function auctionsQuery(filters: AuctionFilters) {
   return queryOptions({
     queryKey: ["sync", "auctions", filters] as const,
     staleTime: 60_000,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await api.GET("/api/sync/auctions/", {
+        signal,
         params: {
           query: {
             ...filters,
@@ -159,7 +162,12 @@ export function auctionsQuery(filters: AuctionFilters) {
 }
 
 export function useAuctions(filters: AuctionFilters, enabled: boolean) {
-  return useQuery({ ...auctionsQuery(filters), enabled, placeholderData: (previous) => previous });
+  return useQuery({
+    ...auctionsQuery(filters),
+    enabled,
+    placeholderData: (previous) =>
+      filters.house && previous?.house !== filters.house ? undefined : previous,
+  });
 }
 
 /** Ce qu'un compagnon a fait d'un fichier de scan (Auctionator, NaowhForever) : le constat le plus récent d'abord. */
@@ -208,17 +216,80 @@ export function useAuctionReports() {
   });
 }
 
-export function useAuctionHistory(itemId: number, house: string) {
+export function useAuctionHistory(itemId: number, house: string, scanId?: number) {
   return useQuery({
-    queryKey: ["sync", "auctions", "item", itemId, house] as const,
+    queryKey: ["sync", "auctions", "item", itemId, house, scanId] as const,
     staleTime: 60_000,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await api.GET("/api/sync/auctions/items/{item_id}/", {
+        signal,
         params: { path: { item_id: itemId }, query: { house: house || undefined } },
       });
       if (error || !data) throw error ?? new Error();
       return data as unknown as AuctionHistory;
     },
+  });
+}
+
+type ComponentPrice = Pick<AuctionRow, "item_id" | "name" | "quality" | "icon_url" | "price" | "listed">;
+
+export type AuctionRecipe = {
+  recipe_id: number;
+  name: string;
+  icon_url: string;
+  profession: string;
+  min_skill: number;
+  quantity: number;
+  favorite: boolean;
+  product: ComponentPrice | null;
+  reagents: (ComponentPrice & { count: number; total: number | null })[];
+  cost: number | null;
+  missing: number;
+  revenue: number | null;
+  profit: number | null;
+  margin: number | null;
+};
+
+export type RecipeCosts = Pick<
+  AuctionOverview,
+  "scan" | "house" | "houses" | "page" | "pages" | "total" | "favorites"
+> & {
+  followed: number;
+  results: AuctionRecipe[];
+};
+
+export function useRecipeCosts(
+  filters: { house: string; q: string; scope: "all" | "favorites"; page: number },
+  enabled: boolean,
+) {
+  return useQuery<RecipeCosts>({
+    queryKey: ["sync", "auctions", "recipes", filters],
+    enabled,
+    staleTime: 60_000,
+    placeholderData: (previous) =>
+      filters.house && previous?.house !== filters.house ? undefined : previous,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await api.GET("/api/sync/auctions/recipes/", {
+        params: { query: filters },
+        signal,
+      });
+      if (error || !data) throw error ?? new Error();
+      return data as unknown as RecipeCosts;
+    },
+  });
+}
+
+export function useSetFavoriteRecipe() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (recipe: AuctionRecipe) => {
+      const params = { path: { recipe_id: recipe.recipe_id } };
+      const { error } = recipe.favorite
+        ? await api.DELETE("/api/sync/auctions/recipes/{recipe_id}/", { params })
+        : await api.PUT("/api/sync/auctions/recipes/{recipe_id}/", { params });
+      if (error) throw error;
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ["sync", "auctions", "recipes"] }),
   });
 }
 

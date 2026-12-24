@@ -146,6 +146,17 @@ def _flatten(nodes: list[dict]) -> dict[str, Test]:
 TESTS = _flatten(CATEGORIES)
 
 
+def label_for(kind: Kind) -> str:
+    """Libellé du type le plus précis pour la fiche de l'objet."""
+    nodes, label = CATEGORIES, ""
+    while nodes:
+        match = next((node for node in nodes if node["test"](kind)), None)
+        if not match:
+            break
+        nodes, label = match["children"], match["label"]
+    return label
+
+
 def test_for(key: str) -> Test | None:
     """Ce qui dit si un objet est dans la catégorie `key`. None si la clé n'est pas celle d'une catégorie."""
     return TESTS.get(key)

@@ -1069,10 +1069,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description Membres : ses recettes favorites, ou celles que trouve `q`, avec le coût des composants et le prix du
-         *     produit au dernier scan.
-         */
+        /** @description Coût des composants et prix du produit au dernier scan pour les recettes de la page. */
         get: operations["sync_auctions_recipes_retrieve"];
         put?: never;
         post?: never;
@@ -5125,6 +5122,8 @@ export interface operations {
                 page?: number;
                 /** @description nom ou ID d'objet */
                 q?: string;
+                /** @description rareté WoW de l’objet, de 0 à 7 */
+                quality?: number;
                 /** @description prev (défaut), day, week */
                 since?: string;
                 /** @description name (défaut), price, listed, up, down, sold, posted */
@@ -5311,8 +5310,10 @@ export interface operations {
             query?: {
                 /** @description hôtel (défaut : le dernier scanné) */
                 house?: string;
+                page?: number;
                 /** @description recherche (défaut : les favorites) */
                 q?: string;
+                scope?: "all" | "favorites";
             };
             header?: never;
             path?: never;

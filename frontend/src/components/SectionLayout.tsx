@@ -8,9 +8,11 @@ import { Icon } from "./Icon";
 export function SectionLayout({
   children,
   actions,
+  showTabs = true,
 }: {
   children: React.ReactNode;
   actions?: React.ReactNode;
+  showTabs?: boolean;
 }) {
   const { pathname } = useLocation();
   const me = useCurrentUser();
@@ -32,7 +34,7 @@ export function SectionLayout({
         </h1>
         {actions}
       </div>
-      {tabs.length > 0 && (
+      {showTabs && tabs.length > 0 && (
         <nav className="flex flex-wrap gap-1.5" aria-label={section?.label}>
           {tabs.map((t) => (
             <Link

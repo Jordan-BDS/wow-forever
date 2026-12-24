@@ -3,12 +3,11 @@ import {
   formatChange,
   formatMoney,
   niceTicks,
-  useAuctionHistory,
   type AuctionHistory,
   type AuctionRoundTrip,
   type AuctionTrade,
 } from "@/api/auctions";
-import { Pill, Spinner } from "@/components/ui";
+import { Pill } from "@/components/ui";
 import { formatDateTime } from "@/lib/game";
 
 type Point = AuctionHistory["points"][number];
@@ -25,7 +24,7 @@ const RANGES: { value: Range; label: string; days: number | null }[] = [
 ];
 
 const DAY = 86_400_000;
-const MARGIN = { top: 10, right: 16, bottom: 24, left: 92 };
+const MARGIN = { top: 10, right: 16, bottom: 24, left: 12 };
 const PRICE_COLOR = "var(--color-gold)";
 const LISTED_COLOR = "#8fb0ea";
 const BUY_COLOR = "var(--color-success)";
@@ -57,28 +56,6 @@ function useWidth() {
     return () => observer.disconnect();
   }, []);
   return [ref, width] as const;
-}
-
-/** Historique d'un objet dans un hôtel des ventes : chargé à l'ouverture, puis tracé. */
-export function ItemPriceHistory({
-  itemId,
-  house,
-  thresholds,
-}: {
-  itemId: number;
-  house: string;
-  thresholds?: Thresholds;
-}) {
-  const history = useAuctionHistory(itemId, house);
-  if (history.isError) return <p className="text-xs text-danger">Historique indisponible.</p>;
-  if (!history.data) return <Spinner />;
-  const { points, trades = [], round_trips: trips = [], trade_summary: summary } = history.data;
-  return (
-    <div className="space-y-4">
-      <PriceHistory points={points} thresholds={thresholds} trades={trades} trips={trips} />
-      {summary && <TradeRecap trades={trades} trips={trips} summary={summary} />}
-    </div>
-  );
 }
 
 /** « 40 min », « 5 h », « 3 j 4 h ». */
@@ -118,7 +95,7 @@ export function TradeRecap({
   summary: NonNullable<AuctionHistory["trade_summary"]>;
 }) {
   const buys = trades.filter((t) => t.kind === "buy").length;
-  const cell = "px-2 py-1";
+  const cell = "px-1.5 py-1.5 align-top";
   return (
     <section className="space-y-2 text-xs text-muted" aria-label="Mes achats et ventes">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -137,35 +114,34 @@ export function TradeRecap({
       </dl>
       {trips.length > 0 && (
         <div className="max-h-64 overflow-auto rounded-sm border border-border/60">
-          <table className="w-full text-left whitespace-nowrap">
+          <table className="w-full table-fixed text-left">
             <caption className="sr-only">Mes reventes, la plus récente d'abord</caption>
             <thead className="sticky top-0 bg-surface text-muted">
               <tr>
-                <th className={`${cell} font-normal`}>Acheté</th>
-                <th className={`${cell} font-normal`}>Revendu</th>
-                <th className={`${cell} text-right font-normal`}>Quantité</th>
-                <th className={`${cell} text-right font-normal`}>Achat, pièce</th>
-                <th className={`${cell} text-right font-normal`}>Vente, pièce</th>
-                <th className={`${cell} text-right font-normal`}>Bénéfice</th>
-                <th className={`${cell} text-right font-normal`}>Durée</th>
+                <th className={cell}>Achat / unité</th>
+                <th className={cell}>Vente / unité</th>
+                <th className={cell + " text-right"}>Bilan net</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
               {[...trips].reverse().map((trip) => (
                 <tr key={trip.sale}>
-                  <td className={cell}>{formatDateTime(trip.bought_at)}</td>
-                  <td className={cell}>{formatDateTime(trip.sold_at)}</td>
-                  <td className={`${cell} text-right text-text`}>
-                    {trip.quantity}
-                    {trip.quantity < trip.sold && ` sur ${trip.sold}`}
+                  <td className={cell}>
+                    <b className="block text-text">{formatMoney(trip.buy_price)}</b>
+                    {formatDateTime(trip.bought_at)}
                   </td>
-                  <td className={`${cell} text-right font-mono text-text`}>{formatMoney(trip.buy_price)}</td>
-                  <td className={`${cell} text-right font-mono text-text`}>{formatMoney(trip.sell_price)}</td>
-                  <td className={`${cell} text-right font-mono ${gainClass(trip.profit)}`}>
-                    {signed(trip.profit)}
-                    {trip.margin != null && ` (${formatChange(trip.margin)})`}
+                  <td className={cell}>
+                    <b className="block text-text">{formatMoney(trip.sell_price)}</b>
+                    {formatDateTime(trip.sold_at)}
                   </td>
-                  <td className={`${cell} text-right`}>{formatDuration(trip.seconds)}</td>
+                  <td className={cell + " text-right"}>
+                    <b className={"block " + gainClass(trip.profit)}>
+                      {signed(trip.profit)}
+                      {trip.margin != null && ` (${formatChange(trip.margin)})`}
+                    </b>
+                    × {trip.quantity}
+                    {trip.quantity < trip.sold && ` sur ${trip.sold}`} · {formatDuration(trip.seconds)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -175,31 +151,29 @@ export function TradeRecap({
       <details>
         <summary className="cursor-pointer hover:text-text">Voir toutes mes transactions</summary>
         <div className="mt-2 max-h-56 overflow-auto rounded-sm border border-border/60">
-          <table className="w-full text-left whitespace-nowrap">
+          <table className="w-full table-fixed text-left">
             <thead className="sticky top-0 bg-surface text-muted">
               <tr>
-                <th className={`${cell} font-normal`}>Le</th>
-                <th className={`${cell} font-normal`}>Sens</th>
-                <th className={`${cell} text-right font-normal`}>Quantité</th>
-                <th className={`${cell} text-right font-normal`}>Pièce</th>
-                <th className={`${cell} text-right font-normal`}>Total</th>
-                <th className={`${cell} text-right font-normal`}>Commission</th>
+                <th className={cell}>Opération</th>
+                <th className={cell + " text-right"}>Qté × prix</th>
+                <th className={cell + " text-right"}>Total brut</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
               {[...trades].reverse().map((trade) => (
                 <tr key={trade.id}>
-                  <td className={cell}>{formatDateTime(trade.at)}</td>
-                  <td className={cell} style={{ color: trade.kind === "buy" ? BUY_COLOR : SELL_COLOR }}>
-                    {trade.kind === "buy" ? "▲ achat" : "▼ vente"}
+                  <td className={cell}>
+                    <b className="block" style={{ color: trade.kind === "buy" ? BUY_COLOR : SELL_COLOR }}>
+                      {trade.kind === "buy" ? "▲ achat" : "▼ vente"}
+                    </b>
+                    {formatDateTime(trade.at)}
                   </td>
-                  <td className={`${cell} text-right text-text`}>{trade.quantity ?? "?"}</td>
-                  <td className={`${cell} text-right font-mono text-text`}>
-                    {trade.price != null ? formatMoney(trade.price) : "?"}
+                  <td className={cell + " text-right text-text"}>
+                    {trade.quantity ?? "?"} × {trade.price != null ? formatMoney(trade.price) : "?"}
                   </td>
-                  <td className={`${cell} text-right font-mono text-text`}>{formatMoney(trade.total)}</td>
-                  <td className={`${cell} text-right font-mono`}>
-                    {trade.kind === "sell" ? formatMoney(trade.fee) : ""}
+                  <td className={cell + " text-right"}>
+                    <b className="block text-text">{formatMoney(trade.total)}</b>
+                    {trade.kind === "sell" && "Commission " + formatMoney(trade.fee)}
                   </td>
                 </tr>
               ))}
@@ -216,18 +190,26 @@ export function TradeRecap({
  * y sont posés à leur prix à l'unité, un trait reliant chaque revente à son achat. */
 export function PriceHistory({
   points,
+  series = "price",
+  from,
   thresholds,
   trades = [],
   trips = [],
 }: {
   points: Point[];
+  series?: "price" | "listed";
+  from?: string;
   thresholds?: Thresholds;
   trades?: AuctionTrade[];
   trips?: AuctionRoundTrip[];
 }) {
   // La période affichée : null = tout l'historique. Les raccourcis et la réglette du bas la changent tous les deux.
-  const [period, setPeriod] = useState<Period | null>(null);
-  const [hover, setHover] = useState<number | null>(null);
+  const [period, setPeriod] = useState<Period | null>(() => {
+    if (!from || !points.length) return null;
+    const first = Date.parse(from);
+    const last = Date.parse(points[points.length - 1].at);
+    return first > Date.parse(points[0].at) && first < last ? [first, last] : null;
+  });
   const [ref, width] = useWidth();
 
   const all = useMemo(() => points.map((p) => ({ ...p, t: new Date(p.at).getTime() })), [points]);
@@ -242,7 +224,6 @@ export function PriceHistory({
     days == null || end - days * DAY <= start ? null : [end - days * DAY, end];
   const choose = (next: Period | null) => {
     setPeriod(next && next[0] <= start && next[1] >= end ? null : next);
-    setHover(null);
   };
 
   if (all.length < 2) {
@@ -271,26 +252,90 @@ export function PriceHistory({
       })}
     </div>
   );
-  // La clé garde la même réglette quand la courbe disparaît ou revient : sans elle, le glissement en cours se perd.
-  const brush = <Brush key="brush" width={width} points={all} period={period} onChange={choose} />;
-  if (visible.length < 2) {
-    return (
-      <div className="space-y-2 text-xs text-muted">
+  return (
+    <div className="space-y-2 text-xs text-muted" ref={ref}>
+      <HistoryPlot
+        visible={visible}
+        series={series}
+        width={width}
+        thresholds={thresholds}
+        trades={trades}
+        trips={trips}
+      />
+      <details className="space-y-2">
+        <summary className="cursor-pointer hover:text-text">
+          Historique détaillé · {visible.length} scans
+        </summary>
         {ranges}
-        <p>Moins de deux scans sur cette période : élargis-la sur la réglette.</p>
-        {brush}
+        {visible.length > 0 && (
+          <p>
+            Du {formatDateTime(visible[0].at)} au {formatDateTime(visible[visible.length - 1].at)}
+          </p>
+        )}
+        <Brush width={width} points={all} period={period} onChange={choose} />
+        <div className="mt-2 max-h-56 overflow-y-auto rounded-sm border border-border/60">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-surface text-muted">
+              <tr>
+                <th className="px-2 py-1 font-normal">Scan</th>
+                <th className="px-2 py-1 text-right font-normal">Prix</th>
+                <th className="px-2 py-1 text-right font-normal">Enchères</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/40">
+              {[...visible].reverse().map((p) => (
+                <tr key={p.at}>
+                  <td className="px-2 py-1">{formatDateTime(p.at)}</td>
+                  <td className="px-2 py-1 text-right font-mono text-text">{formatMoney(p.price)}</td>
+                  <td className="px-2 py-1 text-right text-text">{p.listed ?? "?"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** La réglette reste montée même si le déplacement laisse moins de deux points visibles. */
+function HistoryPlot({
+  visible,
+  series,
+  width,
+  thresholds,
+  trades,
+  trips,
+}: {
+  visible: Timed[];
+  series: "price" | "listed";
+  width: number;
+  thresholds?: Thresholds;
+  trades: AuctionTrade[];
+  trips: AuctionRoundTrip[];
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const listed = visible.filter((p) => p.listed != null);
+  const volume = series === "listed";
+  if (visible.length < 2 || (volume && listed.length < 2)) {
+    return (
+      <div>
+        <p>
+          {volume
+            ? "Il faut deux scans indiquant le nombre d’enchères sur la période."
+            : "Moins de deux scans sur cette période. Élargis-la sur la réglette."}
+        </p>
       </div>
     );
   }
 
   const first = visible[0];
   const last = visible[visible.length - 1];
-  const prices = visible.map((p) => p.price);
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
-  const average = Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length);
-  const change = Math.round(((last.price - first.price) * 1000) / first.price) / 10;
-  const listed = visible.filter((p) => p.listed != null);
+  const values = volume ? listed.map((p) => p.listed ?? 0) : visible.map((p) => p.price);
+  const min = Math.min(...values),
+    max = Math.max(...values);
+  const average = Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+  const format = volume ? String : formatMoney;
   const marks = [
     { v: thresholds?.buy ?? null, color: BUY_COLOR, label: "achat" },
     { v: thresholds?.sell ?? null, color: SELL_COLOR, label: "vente" },
@@ -316,9 +361,11 @@ export function PriceHistory({
   const low = Math.min(min, ...extra);
   const high = Math.max(max, ...extra);
 
-  const plotWidth = Math.max(60, width - MARGIN.left - MARGIN.right);
+  const ticks = volume ? niceTicks(min, max, 3) : niceTicks(low, high, 3);
+  const left = 10 + Math.max(...ticks.map((t) => format(t).length)) * 6;
+  const plotWidth = Math.max(60, width - left - MARGIN.right);
   const span = Math.max(1, last.t - first.t);
-  const x = (t: number) => MARGIN.left + ((t - first.t) / span) * plotWidth;
+  const x = (t: number) => left + ((t - first.t) / span) * plotWidth;
   const tickCount = Math.max(1, Math.min(6, Math.floor(plotWidth / 120)));
   const xTicks = Array.from({ length: tickCount + 1 }, (_, i) => first.t + (span * i) / tickCount);
   const tickFormat = span < 2 * DAY ? hourFormat : dayFormat;
@@ -338,34 +385,25 @@ export function PriceHistory({
       return Math.max(0, Math.min(visible.length - 1, from + delta));
     });
 
-  const shared = { width, x, hoverT: hovered?.t ?? null };
+  const shared = {
+    ticks,
+    left,
+    format,
+    width,
+    x,
+    hoverT: hovered?.t ?? null,
+    height: 144,
+    xTicks: xTicks.map((t) => ({ t, label: tickFormat.format(t) })),
+  };
   return (
-    <div className="space-y-3 text-xs text-muted">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {ranges}
-        <span>
-          du {formatDateTime(first.at)} au {formatDateTime(last.at)} · {visible.length} scans
-        </span>
-      </div>
-
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="Dernier prix" value={formatMoney(last.price)}>
-          <span className={change === 0 ? undefined : change > 0 ? "text-success" : "text-danger"}>
-            {formatChange(change)}
-          </span>{" "}
-          sur la période
-        </Stat>
-        <Stat label="Plus bas" value={formatMoney(min)} />
-        <Stat label="Moyenne" value={formatMoney(average)} />
-        <Stat label="Plus haut" value={formatMoney(max)} />
-      </dl>
-
+    <div className="space-y-2 text-xs text-muted">
       <div
-        ref={ref}
-        className="relative touch-pan-y rounded-sm border border-border/60 bg-bg/60 py-2 focus-visible:outline-2 focus-visible:outline-gold"
+        className="relative touch-pan-y focus-visible:outline-2 focus-visible:outline-gold"
         tabIndex={0}
         role="group"
-        aria-label="Courbe de prix : flèches gauche et droite pour lire chaque scan"
+        aria-label={
+          (volume ? "Enchères" : "Courbe de prix") + " · flèches gauche et droite pour lire chaque scan"
+        }
         onPointerMove={(e) => setHover(nearest(e.clientX, e.currentTarget))}
         onPointerLeave={() => setHover(null)}
         onBlur={() => setHover(null)}
@@ -375,9 +413,8 @@ export function PriceHistory({
           step(e.key === "ArrowLeft" ? -1 : 1);
         }}
       >
-        <PlotTitle color={PRICE_COLOR}>
-          Prix le plus bas, à l'unité
-          {dots.length > 0 && (
+        {!volume && dots.length > 0 && (
+          <PlotTitle color={PRICE_COLOR}>
             <span className="ml-2">
               <span style={{ color: BUY_COLOR }}>▲</span> mes achats{" "}
               <span className="ml-1" style={{ color: SELL_COLOR }}>
@@ -385,44 +422,33 @@ export function PriceHistory({
               </span>{" "}
               mes ventes
             </span>
-          )}
-        </PlotTitle>
-        <Plot
-          {...shared}
-          height={220}
-          color={PRICE_COLOR}
-          series={visible.map((p) => ({ t: p.t, v: p.price }))}
-          ticks={niceTicks(low, high, 4)}
-          format={formatMoney}
-          marks={marks}
-          trades={dots}
-          links={links}
-          xTicks={xTicks.map((t) => ({ t, label: tickFormat.format(t) }))}
-          label={`Prix de ${formatMoney(first.price)} à ${formatMoney(last.price)} sur ${visible.length} scans`}
-        />
-        {listed.length >= 2 && (
-          <>
-            <PlotTitle color={LISTED_COLOR}>Nombre d'enchères</PlotTitle>
-            <Plot
-              {...shared}
-              height={96}
-              color={LISTED_COLOR}
-              series={listed.map((p) => ({ t: p.t, v: p.listed ?? 0 }))}
-              ticks={niceTicks(0, Math.max(1, ...listed.map((p) => p.listed ?? 0)), 2)}
-              format={(value) => String(value)}
-              label={`Nombre d'enchères sur ${listed.length} scans`}
-            />
-          </>
+          </PlotTitle>
+        )}
+        {volume ? (
+          <Plot
+            {...shared}
+            color={LISTED_COLOR}
+            series={listed.map((p) => ({ t: p.t, v: p.listed ?? 0 }))}
+            label={`Nombre d'enchères sur ${listed.length} scans`}
+          />
+        ) : (
+          <Plot
+            {...shared}
+            color={PRICE_COLOR}
+            series={visible.map((p) => ({ t: p.t, v: p.price }))}
+            marks={marks}
+            trades={dots}
+            links={links}
+            label={`Prix de ${formatMoney(first.price)} à ${formatMoney(last.price)} sur ${visible.length} scans`}
+          />
         )}
         {hovered && (
           <div
-            className="pointer-events-none absolute top-8 z-10 rounded-sm border border-border bg-surface-2 px-2.5 py-1.5 whitespace-nowrap shadow-lg"
-            style={
-              x(hovered.t) > width / 2 ? { right: width - x(hovered.t) + 12 } : { left: x(hovered.t) + 12 }
-            }
+            className="pointer-events-none absolute top-8 z-10 max-w-[75%] rounded-sm border border-border bg-surface-2 px-2.5 py-1.5 wrap-anywhere shadow-lg"
+            style={x(hovered.t) > width / 2 ? { left: 0 } : { right: 0 }}
           >
             <div>{formatDateTime(hovered.at)}</div>
-            <div className="mt-1flex items-center gap-2">
+            <div className="mt-1 flex items-center gap-2">
               <span className="h-0.5 w-3 rounded-full" style={{ background: PRICE_COLOR }} />
               <span className="font-mono text-sm font-semibold text-text">{formatMoney(hovered.price)}</span>
             </div>
@@ -438,31 +464,11 @@ export function PriceHistory({
         )}
       </div>
 
-      {brush}
-
-      <details>
-        <summary className="cursor-pointer hover:text-text">Voir les valeurs</summary>
-        <div className="mt-2 max-h-56 overflow-y-auto rounded-sm border border-border/60">
-          <table className="w-full text-left">
-            <thead className="sticky top-0 bg-surface text-muted">
-              <tr>
-                <th className="px-2 py-1 font-normal">Scan</th>
-                <th className="px-2 py-1 text-right font-normal">Prix</th>
-                <th className="px-2 py-1 text-right font-normal">Enchères</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/40">
-              {[...visible].reverse().map((p) => (
-                <tr key={p.at}>
-                  <td className="px-2 py-1">{formatDateTime(p.at)}</td>
-                  <td className="px-2 py-1 text-right font-mono text-text">{formatMoney(p.price)}</td>
-                  <td className="px-2 py-1 text-right text-text">{p.listed ?? "?"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <dl className="hv-stats">
+        <Stat label="Plus bas" value={format(min)} />
+        <Stat label="Moyenne" value={format(average)} />
+        <Stat label="Plus haut" value={format(max)} />
+      </dl>
     </div>
   );
 }
@@ -629,6 +635,7 @@ function PlotTitle({ color, children }: { color: string; children: React.ReactNo
 
 /** Une série sur l'axe du temps partagé : grille et graduations discrètes, ligne de 2 px, repère au survol. */
 function Plot({
+  left,
   width,
   height,
   x,
@@ -643,6 +650,7 @@ function Plot({
   trades,
   links,
 }: {
+  left: number;
   width: number;
   height: number;
   x: (t: number) => number;
@@ -674,16 +682,17 @@ function Plot({
       {ticks.map((tick) => (
         <g key={tick}>
           <line
-            x1={MARGIN.left}
+            x1={left}
             x2={width - MARGIN.right}
             y1={y(tick)}
             y2={y(tick)}
             stroke="var(--color-border)"
             strokeWidth="1"
-            opacity="0.6"
+            strokeDasharray="3 3"
+            opacity="0.95"
           />
           <text
-            x={MARGIN.left - 8}
+            x={left - 7}
             y={y(tick)}
             textAnchor="end"
             dominantBaseline="middle"
@@ -719,7 +728,7 @@ function Plot({
       {marks?.map((mark) => (
         <g key={mark.label}>
           <line
-            x1={MARGIN.left}
+            x1={left}
             x2={width - MARGIN.right}
             y1={y(mark.v)}
             y2={y(mark.v)}

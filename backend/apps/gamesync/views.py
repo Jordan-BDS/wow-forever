@@ -340,12 +340,14 @@ class AuctionScansView(APIView):
                 "category", OpenApiTypes.STR, description="type d'objet : une clé de `categories`"
             ),
             OpenApiParameter("favorites", OpenApiTypes.BOOL, description="seulement mes objets suivis"),
+            OpenApiParameter("quality", OpenApiTypes.INT, description="rareté WoW de l’objet, de 0 à 7"),
             OpenApiParameter("page", OpenApiTypes.INT),
         ],
         responses={200: OpenApiTypes.OBJECT},
     )
     def get(self, request: Request) -> Response:
         params = request.query_params
+        quality = params.get("quality", "")
         return Response(
             auctions.overview(
                 house=params.get("house", ""),
@@ -356,6 +358,7 @@ class AuctionScansView(APIView):
                 category=params.get("category", ""),
                 user=request.user,
                 favorites=params.get("favorites", "").lower() in ("1", "true"),
+                quality=int(quality) if len(quality) == 1 and quality in "01234567" else None,
                 order=params.get("order", ""),
             )
         )
@@ -469,8 +472,7 @@ class AuctionItemAlertsView(APIView):
 
 
 class AuctionRecipesView(APIView):
-    """Membres : ses recettes favorites, ou celles que trouve `q`, avec le coût des composants et le prix du
-    produit au dernier scan."""
+    """Coût des composants et prix du produit au dernier scan pour les recettes de la page."""
 
     permission_classes = [CanUseAuctions]
 
@@ -478,13 +480,21 @@ class AuctionRecipesView(APIView):
         parameters=[
             OpenApiParameter("house", OpenApiTypes.STR, description="hôtel (défaut : le dernier scanné)"),
             OpenApiParameter("q", OpenApiTypes.STR, description="recherche (défaut : les favorites)"),
+            OpenApiParameter("scope", OpenApiTypes.STR, enum=["all", "favorites"]),
+            OpenApiParameter("page", OpenApiTypes.INT),
         ],
         responses={200: OpenApiTypes.OBJECT},
     )
     def get(self, request: Request) -> Response:
         params = request.query_params
         return Response(
-            auctions.recipe_costs(request.user, house=params.get("house", ""), q=params.get("q", ""))
+            auctions.recipe_costs(
+                request.user,
+                house=params.get("house", ""),
+                q=params.get("q", ""),
+                scope=params.get("scope", ""),
+                page=_page(params.get("page")),
+            )
         )
 
 

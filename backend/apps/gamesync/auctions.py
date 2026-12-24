@@ -486,7 +486,7 @@ class _Row:
             "known": info.known,
             "quality": info.quality,
             "icon_url": info.icon_url,
-            "price": self.price,
+            "price": self.previous_price if self.gone else self.price,
             "listed": self.listed,
             "previous_price": self.previous_price,
             "change": self.change,
@@ -620,6 +620,7 @@ def overview(
     user=None,
     favorites: bool = False,
     order: str = "",
+    quality: int | None = None,
 ) -> dict:
     """Le dernier scan d'un hôtel, comparé à un scan de référence : une page d'objets filtrés et triés.
     `order` : « asc » ou « desc » pour les tris par nom, prix ou nombre d'enchères, ignoré pour les autres.
@@ -664,9 +665,17 @@ def overview(
         # Un favori sans enchère reste dans la liste : c'est justement lui qu'on guette.
         pool = rows if sort in MOVEMENT_SORTS else rows + gone
         rows = [r for r in pool if r.item_id in followed]
+        # Certains favoris manquent aux deux scans. Seule la liste privée reçoit ces lignes.
+        absent = followed.keys() - {row.item_id for row in rows}
+        if absent:
+            with _COMPARING:
+                infos = _infos(absent)
+                rows.extend(_Row(infos[item_id], 0, 0, None, True) for item_id in sorted(absent))
         if sort == "name":
             rows.sort(key=lambda r: r.name.lower())
 
+    if quality is not None:
+        rows = [r for r in rows if r.info.known and r.info.quality == quality]
     if in_category:
         rows = [r for r in rows if r.info.kind is not None and in_category(r.info.kind)]
     needle = _fold(" ".join(q.split()))
@@ -676,7 +685,7 @@ def overview(
         # L'ordre du cache est de A à Z ; une copie, pour ne pas le retourner.
         rows = rows[::-1] if down else rows
     elif sort == "price":
-        rows = sorted(rows, key=lambda r: (-r.price if down else r.price, r.name))
+        rows = sorted(rows, key=lambda r: (r.gone, -r.price if down else r.price, r.name))
     elif sort == "listed":
         rows = sorted(rows, key=lambda r: (-(r.listed or 0) if down else (r.listed or 0), r.name))
     elif sort in ("up", "down"):
@@ -732,14 +741,21 @@ def item_history(item_id: int, house: str = "", user=None) -> dict:
         .values_list("scan__scanned_at", "price", "listed", "scan__user__display_name")[:HISTORY_POINTS]
     )
     points.reverse()
-    item = Item.objects.filter(id=item_id).values("name", "quality", "icon").first()
+    item = _ItemInfo(item_id, _items([item_id]).get(item_id))
+    favorite = None
+    if user and user.is_authenticated:
+        favorite = FavoriteItem.objects.filter(user=user, item_id=item_id).first()
     prices = [price for _, price, _, _ in points]
     return {
         "item_id": item_id,
         "house": house,
-        "name": item["name"] if item else f"Objet {item_id}",
-        "quality": item["quality"] if item else 1,
-        "icon_url": icon_url(item["icon"]) if item else "",
+        "favorite": favorite is not None,
+        "buy_price": favorite.buy_price if favorite else None,
+        "sell_price": favorite.sell_price if favorite else None,
+        "name": item.name,
+        "quality": item.quality,
+        "icon_url": item.icon_url,
+        "category": auction_categories.label_for(item.kind) if item.kind else "",
         "min": min(prices) if prices else None,
         "max": max(prices) if prices else None,
         "average": round(sum(prices) / len(prices)) if prices else None,
@@ -805,8 +821,8 @@ def _recipe_row(recipe: Recipe, favorite: bool, prices: dict, items: dict) -> di
 
     product = item_part(recipe.product_id, "") if recipe.product_id else None
     revenue = product["price"] * recipe.quantity if product and product["price"] is not None else None
-    # Le bénéfice ne compte que les composants en vente : `missing` dit combien manquent au calcul.
-    profit = revenue - cost if revenue is not None and priced else None
+    # Un sous-total reste utile, mais ne permet pas d'estimer un bénéfice.
+    profit = revenue - cost if revenue is not None and priced and not missing else None
     return {
         "recipe_id": recipe.pk,
         "name": recipe.name,
@@ -825,23 +841,28 @@ def _recipe_row(recipe: Recipe, favorite: bool, prices: dict, items: dict) -> di
     }
 
 
-def recipe_costs(user, house: str = "", q: str = "") -> dict:
-    """Les recettes favorites du joueur, ou celles que trouve `q` (deux lettres au moins), chacune avec le
-    coût de ses composants et le prix de son produit au dernier scan de l'hôtel."""
+def recipe_costs(user, house: str = "", q: str = "", scope: str = "", page: int = 1) -> dict:
+    """Sans périmètre explicite, garder le comportement historique (favoris ou recherche)."""
     latest = _latest_scan(house)
     favorites = set(FavoriteRecipe.objects.filter(user=user).values_list("recipe_id", flat=True))
     recipes = Recipe.objects.select_related("profession")
     needle = q.strip()
     searching = len(needle) >= 2
+    if scope == "favorites" or (scope != "all" and not searching):
+        recipes = recipes.filter(pk__in=favorites)
     if searching:
         recipes = recipes.filter(
             Q(name__icontains=needle)
             | Q(product__name__icontains=needle)
             | Q(product__name_en__icontains=needle)
-        ).order_by("name")[:RECIPE_RESULTS]
-    else:
-        recipes = recipes.filter(pk__in=favorites).order_by("name")
-    recipes = list(recipes)
+            | Q(profession__name__icontains=needle)
+        )
+    recipes = recipes.order_by("name", "pk")
+    total = recipes.count()
+    size = RECIPE_RESULTS if scope or searching else max(1, total)
+    pages = max(1, -(-total // size))
+    page = max(1, min(pages, page))
+    recipes = list(recipes[(page - 1) * size : page * size])
 
     wanted = {item_id for recipe in recipes for item_id, _, _ in _reagents(recipe)}
     wanted.update(recipe.product_id for recipe in recipes if recipe.product_id)
@@ -855,6 +876,11 @@ def recipe_costs(user, house: str = "", q: str = "") -> dict:
     items = _items(wanted)
     return {
         "house": latest.house if latest else "",
+        "houses": houses(),
+        "followed": FavoriteItem.objects.filter(user=user).count(),
+        "page": page,
+        "pages": pages,
+        "total": total,
         "scan": scan_summary(latest) if latest else None,
         "searching": searching,
         "favorites": len(favorites),

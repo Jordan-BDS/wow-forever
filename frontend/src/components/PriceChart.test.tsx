@@ -45,6 +45,15 @@ const trips: AuctionRoundTrip[] = [
 ];
 
 describe("PriceHistory", () => {
+  it("compares the selected scans and switches to counts without plotting unknown volumes as zero", () => {
+    const data = points.map((p, i) => ({ ...p, listed: i === 2 ? null : i + 1 }));
+    const { rerender } = render(<PriceHistory points={data} from={at(6)} />);
+    expect(screen.getByRole("img", { name: /Prix de .*sur 3 scans/ })).toBeInTheDocument();
+    rerender(<PriceHistory points={data} from={at(6)} series="listed" />);
+    expect(screen.getByRole("img", { name: "Nombre d'enchères sur 2 scans" })).toBeInTheDocument();
+    expect(screen.getByText("Moyenne").nextElementSibling).toHaveTextContent("3");
+  });
+
   it("marks my purchases and sales on the price curve", () => {
     const { container } = render(<PriceHistory points={points} trades={trades} trips={trips} />);
     const labels = [...container.querySelectorAll("path > title")].map((title) => title.textContent);
