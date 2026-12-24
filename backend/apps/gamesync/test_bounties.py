@@ -58,6 +58,7 @@ class TestPosting:
             "open",
         )
         assert posted["poster"]["id"] == member.pk and posted["can_cancel"] and posted["can_pay"]
+        assert bounties.companion_bounties()[0]["note"] == posted["note"] == body["note"]
         # Une seule prime en cours par commanditaire et par cible.
         again = api_client.post(
             "/api/sync/bounties/", {"target": "garrosh hurlenfer", "gold": 1}, format="json"
@@ -277,7 +278,41 @@ class TestInGame:
         assert int(found.cancelled_at.timestamp()) == T0 + 900
         assert len(bounties.bounty_kills(found, bounties.player_kills())) == 1  # le kill d'avant l'annulation
 
-    def test_the_companion_gets_every_bounty_with_its_count(self, api_client, gm, member, other_member):
+    def test_only_the_author_can_complete_a_relayed_note(self, member, other_member):
+        self.export(member, "Player-1-T", "Thrall", [])
+        self.export(other_member, "Player-1-G", "Garona", [self.posted(note="Relais")])
+        assert Bounty.objects.get().note == ""
+        self.export(member, "Player-1-T", "Thrall", [self.posted(note="  Près\tdu pont.\n" + "é" * 210)])
+        expected = ("Près du pont. " + "é" * 210)[:200]
+        assert bounties.report(member)["bounties"][0]["note"] == expected
+        self.export(member, "Player-1-T", "Thrall", [self.posted()])
+        self.export(other_member, "Player-1-G", "Garona", [self.posted(note="Autre mot")])
+        assert Bounty.objects.get().note == bounties.companion_bounties()[0]["note"] == expected
+
+    def test_player_portrait_note_round_trips_through_real_addon_export(self, member, other_member):
+        from . import progress, services
+        from .test_addon import logout_code
+        from .test_addon_bounties import GARROSH, start
+
+        lua, g, _ = start()
+        lua.execute(f"_TARGET = {GARROSH}")
+        g._NS.BountiesUI.MenuEntries("target")[1].run()
+        card = g.WoWForeverGuildePlayerBounty
+        card.gold.text, card.kills.text, card.note.text = "25", "3", "À l’entrée « nord »   du pont."
+        card.action.scripts.OnClick()
+        card.action.scripts.OnClick()
+        services.import_code(member, logout_code(lua), source="paste")
+        (posted,) = bounties.report(member)["bounties"]
+        (state,) = progress.companion_state(other_member)["bounties"]
+        assert posted["note"] == state["note"] == "À l’entrée « nord » du pont."
+        assert state["name"] == "Garrosh Hurlenfer" and not state["mine"]
+        assert state["gold"] == 25 and state["max"] == 3
+
+    def test_the_companion_gets_every_bounty_with_its_count(
+        self, api_client, gm, member, other_member, monkeypatch
+    ):
+        # Le jeu de données est daté. Les primes closes sortent du retour après 60 jours.
+        monkeypatch.setattr(bounties.timezone, "now", lambda: POSTED + timedelta(days=1))
         self.export(member, "Player-1-T", "Thrall", [self.posted(max=1)])
         crown = Item.objects.get(pk=16842)
         site = bounty(gm, target="Sylvanas", gold=0, max_kills=3, item=crown, item_count=2)
@@ -287,7 +322,7 @@ class TestInGame:
         state = {b["id"]: b for b in bounties.companion_bounties()}
         assert state["000ABC01-1"] == {
             "id": "000ABC01-1", "name": "Garrosh Hurlenfer", "gold": 50, "item": None, "max": 1, "t": T0,
-            "by": member.display_name, "kills": 1, "closed": True, "kind": None,
+            "by": member.display_name, "kills": 1, "closed": True, "kind": None, "note": None, "mine": None,
         }  # fmt: skip
         mine = state[f"s{site.pk}"]
         assert (mine["gold"], mine["item"], mine["kills"], mine["closed"]) == (
@@ -304,3 +339,4 @@ class TestInGame:
         api_client.credentials(HTTP_AUTHORIZATION=f"Companion {token}")
         sent = api_client.get("/api/sync/state/").json()
         assert {b["id"] for b in sent["bounties"]} == set(state)
+        assert {b["id"] for b in sent["bounties"] if b["mine"]} == {"000ABC01-1"}

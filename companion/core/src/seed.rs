@@ -181,6 +181,17 @@ fn complete_bounties(db: &mut Table, bounties: &[StateBounty]) {
         if let Some(item) = bounty.item.as_deref().filter(|item| !item.is_empty()) {
             entry.set("item", Value::Str(item.to_string()));
         }
+        if let Some(mine) = bounty.mine {
+            entry.set("mine", Value::Bool(mine));
+        }
+        // Le site peut avoir reçu un relais sans le mot avant l'export de son auteur.
+        if let Some(note) = bounty
+            .note
+            .as_deref()
+            .filter(|note| !note.trim().is_empty())
+        {
+            entry.set("note", Value::Str(note.to_string()));
+        }
         let kills = entry.get_num("kills").unwrap_or(0.0).max(bounty.kills as f64);
         entry.set("kills", Value::Num(kills));
         if bounty.closed {
@@ -397,12 +408,16 @@ WoWForeverGuildeDB = {
         std::fs::write(&path, existing).unwrap();
         let mut state = state();
         state.bounties = serde_json::from_value(serde_json::json!([
-            { "id": "000ABC01-1764000000", "name": "Garrosh Hurlenfer", "gold": 50, "item": null, "max": 3, "t": 1764000000, "by": "Uther", "kills": 1, "closed": true },
-            { "id": "s7", "kind": "g", "name": "Sylvanas", "gold": 0, "item": "2 × Lotus noir", "max": 1, "t": 1764100000, "by": "Uther", "kills": 0, "closed": false },
+            { "id": "000ABC01-1764000000", "name": "Garrosh Hurlenfer", "gold": 50, "item": null, "max": 3, "t": 1764000000, "by": "Uther", "kills": 1, "closed": true, "note": "Près du pont" },
+            { "id": "s7", "kind": "g", "name": "Sylvanas", "gold": 0, "item": "2 × Lotus noir", "max": 1, "t": 1764100000, "by": "Uther", "kills": 0, "closed": false, "mine": true, "note": "Avec \"deux\" alliés" },
             { "id": "", "name": "Sans identifiant" }
         ]))
         .unwrap();
         complete_file(&path, &state, 1764200001).unwrap();
+        for bounty in &mut state.bounties {
+            bounty.note = None;
+        }
+        complete_file(&path, &state, 1764200002).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let assignments = parse_file(&text).unwrap();
         let Value::Table(db) = &assignments.iter().find(|(n, _)| n == DB_NAME).unwrap().1 else {
@@ -414,6 +429,7 @@ WoWForeverGuildeDB = {
         let known = bounties.get_table("000ABC01-1764000000").unwrap();
         assert_eq!(known.get_str("by"), Some("Thrall Fils-de-Durotan"));
         assert_eq!(known.get_str("guid"), Some("Player-1-T"));
+        assert_eq!(known.get_str("note"), Some("Près du pont"));
         assert_eq!(known.get_num("kills"), Some(2.0));
         assert_eq!(known.get("closed"), Some(&Value::Bool(true)));
         // Posée sur le site : recopiée telle quelle, en cours.
@@ -427,6 +443,8 @@ WoWForeverGuildeDB = {
             (Some(0.0), Some(1.0), Some(1764100000.0), Some(0.0))
         );
         assert_eq!(site.get_str("item"), Some("2 × Lotus noir"));
+        assert_eq!(site.get_str("note"), Some("Avec \"deux\" alliés"));
+        assert_eq!(site.get("mine"), Some(&Value::Bool(true)));
         assert!(site.get("closed").is_none() && site.get("guid").is_none());
         assert_eq!(site.get_str("kind"), Some("g"));
         assert!(known.get("kind").is_none());

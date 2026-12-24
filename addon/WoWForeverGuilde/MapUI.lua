@@ -475,6 +475,8 @@ function MapUI.ShowBountyTooltip(entry, owner)
   if entry.kind == "g" then GameTooltip:AddLine(string.format(L.BOUNTY_GUILD_OF, entry.name), 1, 1, 1) end
   GameTooltip:AddLine(ns.Bounties.Reward(entry), 1, 0.82, 0)
   GameTooltip:AddLine(string.format(L.BOUNTY_POSTED_BY, entry.by or "?"), 0.85, 0.85, 0.85)
+  local note = ns.Bounties.NoteText(entry.note)
+  if note then GameTooltip:AddLine("« " .. note .. " »", 1, .9, .68, true) end
   local seen = entry.seen
   if seen then
     GameTooltip:AddLine(string.format(L.BOUNTY_SEEN_HERE, ns.ClassColored(seen.by or "?", seen.byClass), ns.UI.Ago(seen.t)), 0.6, 0.9, 0.6)

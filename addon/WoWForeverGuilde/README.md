@@ -164,11 +164,23 @@ transporte le code jusqu'au site.
   de 1 à 6 s, sauf si quelqu'un a déjà répondu ; le receveur garde le maximum de chaque valeur. Côté site (lot 3) :
   tableau Wanted, classements « Joueurs abattus » et « Primes encaissées », Roxor « Chasseur de primes » ; le
   compagnon recopie le tableau de la guilde dans `db.wanted` au lancement, jeu fermé (maximum de chaque valeur).
-- `BountiesUI.lua` : onglet « Primes » de `/mf` (`/mf primes`). Clic droit sur le portrait d'un joueur adverse :
-  « Ajouter une prime » (et « Prime sur la guilde … ») ouvre l'onglet, le nom rempli. Formulaire (joueur ou guilde adverse, or par
-  kill, kills payés au plus, « Ma cible » pour reprendre la cible ou sa guilde) qui passe par la même confirmation
-  que `/mf prime`. Le plafond est calculé pendant la saisie. « Modifier » conserve le brouillon. Le bouton Annuler
-  demande confirmation pour mes primes posées en jeu. Les primes posées sur le site s’y annulent.
+- **Clic droit sur le portrait d’un joueur adverse → Prime** ouvre une fiche indépendante. Le nom complet, la
+  classe, la race, le niveau, la guilde et le lieu de rencontre sont lus à l’ouverture du menu, selon ce que
+  le jeu laisse voir. Le portrait est remplacé par une icône si l’unité a changé. Les autres primes individuelles
+  restent visibles. La fiche montre le contrat existant si tu en as déjà un.
+- Choisis le montant par kill et le nombre de kills à payer. Le plafond est calculé pendant la saisie.
+  Ajoute éventuellement un mot pour la guilde (200 caractères), puis **Vérifier la prime → Poser la prime**.
+  « Modifier » et la fermeture conservent le brouillon pendant la session. Il faut confirmer avant de le
+  remplacer par celui d’une autre cible. Le paiement reste manuel en jeu.
+- Dans `/mf primes`, survole une prime pour lire le mot, également visible sur la pièce de la carte.
+  L’onglet garde le formulaire manuel et « Prime sur la guilde … ». Le bouton Annuler demande confirmation
+  pour mes primes posées en jeu. Les primes créées sur le site s’y annulent.
+- **Synchronisation du mot.** Le contrat conserve son message de guilde `B/1`. Les fragments facultatifs
+  `B/2` arrivent ensuite, liés au même expéditeur et au même identifiant. Les versions antérieures gardent le
+  contrat seul. Le mot apparaît sur le site après import de l’export du commanditaire (à la déconnexion ou
+  après `/reload` avec le compagnon). Une prime déjà transmise par un autre membre est complétée à ce moment.
+  Le compagnon recopie aussi les mots du site quand le jeu est fermé. La fiche et le lieu de rencontre
+  restent locaux. Les alertes de cible vue continuent de suivre les réglages habituels.
 - `Bounties.lua` : primes posées à la main. Prime de guilde : `/mf prime guilde <or> [kills]` sur la guilde de la
   cible (ou `/mf prime guilde <nom de guilde> <or> [kills]`, `/mf prime annuler guilde [nom]`) ; chaque membre vu
   ou abattu compte, si sa guilde a été lue sur lui (plaque de nom, cible, survol) : le kill exporté (`pk`) et les

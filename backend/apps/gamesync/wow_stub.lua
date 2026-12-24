@@ -88,8 +88,22 @@ function UnitFullName(unit)
 end
 function GetRealmName() return _PLAYER.realm end
 function UnitClass(unit) if unit ~= "player" then local u = unitData(unit) return u and u.class, u and u.class end return _PLAYER.class[1], _PLAYER.class[2] end
-function UnitRace() return _PLAYER.race[1], _PLAYER.race[2] end
-function UnitLevel() return _PLAYER.level end
+function UnitRace(unit)
+  if unit == "player" then return _PLAYER.race[1], _PLAYER.race[2] end
+  local u = unitData(unit)
+  return u and u.race
+end
+function UnitLevel(unit)
+  if unit == "player" then return _PLAYER.level end
+  local u = unitData(unit)
+  return u and u.level
+end
+function SetPortraitTexture(texture, unit)
+  local u = unitData(unit)
+  if not u or u.noPortrait then return false end
+  texture:SetTexture("Portrait:" .. u.name)
+  return true
+end
 function UnitFactionGroup() return _PLAYER.faction end
 function GetZoneText() return _ZONE or "Forêt d'Elwynn" end
 function GetSubZoneText() return _SUBZONE or "" end
@@ -280,6 +294,7 @@ local function newFrame(kind, name)
   end
   function f:GetStringHeight() return 14 end
   function f:SetVerticalScroll(y) self.scrollY = y end
+  function f:GetVerticalScroll() return self.scrollY or 0 end
   function f:SetSize(w, h) self.width, self.height = w, h end
   function f:SetFocus() self.focused = true end
   function f:ClearFocus() self.focused = false end

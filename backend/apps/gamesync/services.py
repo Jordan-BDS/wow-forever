@@ -409,7 +409,7 @@ def import_code(user, code: str, *, source: str, device: CompanionDevice | None 
     if not refusal:
         from . import bounties, trades  # import local : bounties.py lit ce module par wanted.py
 
-        bounties.import_posted(payload.get("bounties"))
+        bounties.import_posted(payload.get("bounties"), user=user)
         trades.import_trades(user, payload.get("install"), payload.get("trades"))
     return batch
 

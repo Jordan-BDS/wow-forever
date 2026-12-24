@@ -30,6 +30,7 @@ end
 
 -- Une texture paysage de 700 × 64 puis deux rangées de dix icônes blanches de 32 × 32.
 local ART = "Interface\\AddOns\\" .. ADDON .. "\\Feralas"
+UI.ArtPath = ART
 UI.HasArt = not ns.VersionNewer("0.8.0", ns.TOC_VERSION)
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ICONS = { history = 0, roster = 1, wanted = 2, bounties = 3, collect = 4, settings = 5,

@@ -131,8 +131,12 @@ function BountyCard({ bounty }: { bounty: Bounty }) {
       <p className="text-xs text-muted">
         Posée par {bounty.poster.display_name} le {formatDateTime(bounty.created_at)}
         {bounty.cancelled_at ? ` · annulée le ${formatDateTime(bounty.cancelled_at)}` : ""}
-        {bounty.note ? ` · « ${bounty.note} »` : ""}
       </p>
+      {bounty.note && (
+        <blockquote className="border-gold/50 border-l-2 pl-3 text-sm [overflow-wrap:anywhere]">
+          « {bounty.note} »
+        </blockquote>
+      )}
 
       {bounty.dues.length > 0 && (
         <ul className="divide-y divide-border/60 text-sm">
@@ -276,8 +280,8 @@ function NewBountyForm() {
           </Field>
         </div>
         <ItemChoice item={item} count={itemCount} onItem={setItem} onCount={setItemCount} />
-        <Field label="Un mot (facultatif)">
-          <Input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+        <Field label={`Mot pour la guilde (facultatif) · ${Array.from(note).length} / 200`}>
+          <Input value={note} onChange={(e) => setNote(Array.from(e.target.value).slice(0, 200).join(""))} />
         </Field>
         {ready && most && <p className="text-xs text-muted">Tu t'engages pour {most} au plus.</p>}
         {post.error != null && <p className="text-sm text-danger">{errorMessage(post.error)}</p>}

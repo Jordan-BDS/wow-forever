@@ -249,8 +249,85 @@ end
 
 -- --- pose et annulation -------------------------------------------------------------------------------------
 
+-- Le message B/1 reste lisible par les anciens addons. Le mot facultatif arrive
+-- juste après, dans des B/2 de 255 octets au plus, liés à la prime et à l'envoyeur.
+local NOTE_BYTES, NOTE_PARTS = 200, 5
+local incoming = {}
+
+function Bounties.NoteLength(value)
+  local _, count = value:gsub("[^\128-\191]", "")
+  return count
+end
+
+function Bounties.Note(value)
+  if type(value) ~= "string" or #value > 800 then return nil end
+  -- Les classes %c et %s de Lua 5.1 dépendent des réglages de Windows et
+  -- peuvent supprimer un octet au milieu d'une apostrophe ou d'une lettre UTF-8.
+  local text = value:gsub("[%z\1-\32\127]+", " "):gsub("^ ", ""):gsub(" $", "")
+  if text == "" or Bounties.NoteLength(text) > 200 then return nil end
+  return text
+end
+
+-- Un commentaire est du texte brut, y compris les barres de formatage WoW.
+function Bounties.NoteText(value)
+  local text = Bounties.Note(value)
+  if text then return (text:gsub("|", "||")) end
+end
+
+local function appendNote(lines, entry)
+  local note = Bounties.Note(entry.note)
+  if not note or #entry.id > 40 or not Bounties.Open(entry) then return end
+  local parts = {}
+  while #note > 0 do
+    local piece = ns.Cut(note, NOTE_BYTES)
+    if piece == "" or #parts >= NOTE_PARTS then return end
+    parts[#parts + 1] = piece
+    note = note:sub(#piece + 1)
+  end
+  for i, piece in ipairs(parts) do
+    lines[#lines + 1] = table.concat({ "B", "2", entry.id, i, #parts, piece }, "\t")
+  end
+end
+
+-- Échelonner les compléments et les réponses à la connexion.
+local function sendLines(lines, i)
+  if not lines[i] then return end
+  send(lines[i])
+  if lines[i + 1] then C_Timer.After(.3, function() sendLines(lines, i + 1) end) end
+end
+
+local function expectNote(msg, sender)
+  if type(sender) ~= "string" or sender == "" or #msg.id > 40 then return end
+  local entry = (table_() or {})[msg.id]
+  if not Bounties.Open(entry) or entry.note or entry.guid ~= msg.guid or entry.name ~= msg.name then return end
+  if msg.live and key(sender):match("^[^%s%-]+") ~= key(entry.by):match("^[^%s%-]+") then return end
+  -- Un rappel ne doit pas interrompre un envoi en cours.
+  local old = incoming[msg.id]
+  if old and old.untilTime > ns.now() and old.sender ~= sender and not msg.live then return end
+  local packet = { sender = sender, entry = entry, parts = {}, untilTime = ns.now() + 12 }
+  incoming[msg.id] = packet
+  C_Timer.After(12, function() if incoming[msg.id] == packet then incoming[msg.id] = nil end end)
+end
+
+local function receiveNote(text, sender)
+  if #text > 255 then return end
+  local id, index, total, piece = text:match("^B\t2\t([^\t]+)\t(%d)\t(%d)\t([^\t]+)$")
+  local packet = incoming[id]
+  if not packet or packet.sender ~= sender or packet.untilTime < ns.now() then return end
+  local entry = packet.entry
+  if entry ~= (table_() or {})[id] or entry.note or not Bounties.Open(entry) then return end
+  index, total = tonumber(index), tonumber(total)
+  if index < 1 or index > total or total > NOTE_PARTS or #piece > NOTE_BYTES then return end
+  if packet.total and packet.total ~= total then return end
+  packet.total, packet.parts[index] = total, piece
+  for i = 1, total do if not packet.parts[i] then return end end
+  incoming[id] = nil
+  entry.note = Bounties.Note(table.concat(packet.parts))
+  if entry.note then notify() end
+end
+
 --- Pose une prime et l'annonce à la guilde. Renvoie la prime, nil si le personnage n'est pas encore connu.
-function Bounties.Post(name, gold, max, kind)
+function Bounties.Post(name, gold, max, kind, note)
   local c, tbl = ns.char, table_()
   if not (c and c.guid and tbl) then return nil end
   local t = ns.now()
@@ -264,9 +341,16 @@ function Bounties.Post(name, gold, max, kind)
     id = id, name = trim(name), gold = gold, max = max or 1, t = t, by = myName(), byClass = c.class, guid = c.guid,
     kills = 0, kind = kind == "g" and "g" or nil,
   }
+  entry.note = Bounties.Note(note)
+  if entry.note then entry.authoredNote = true end
   tbl[id] = entry
   cap()
   local sent = send(Bounties.Encode(entry, true))
+  if sent and entry.note then
+    local lines = {}
+    appendNote(lines, entry)
+    sendLines(lines, 1)
+  end
   local message = string.format(sent and L.BOUNTY_POSTED or L.BOUNTY_LOCAL, Bounties.Label(entry), Bounties.Reward(entry))
   ns.Print(message)
   refresh(entry)
@@ -276,6 +360,7 @@ end
 --- Est-ce moi qui ai posé cette prime ? En jeu avec ce personnage, ou sur le site sous mon nom.
 function Bounties.IsMine(entry)
   local c = ns.char or {}
+  if not entry.guid and entry.mine ~= nil then return entry.mine end
   return (entry.guid ~= nil and entry.guid == c.guid) or (not entry.guid and entry.by == myName())
 end
 
@@ -289,6 +374,17 @@ local function mine(name, kind)
     end
   end
   return nil
+end
+
+--- Les contrats individuels n'incluent ni la guilde de la cible ni ses points Wanted.
+function Bounties.PlayerContracts(name)
+  local own, others = nil, {}
+  for _, entry in ipairs(Bounties.Sorted()) do
+    if entry.kind ~= "g" and sameName(entry.name, name) then
+      if Bounties.IsMine(entry) then own = entry else others[#others + 1] = entry end
+    end
+  end
+  return own, others
 end
 
 --- Annule ma prime sur ce nom. Les kills déjà faits restent dus.
@@ -364,51 +460,60 @@ local function list()
   ns.Print(L.BOUNTY_USAGE)
 end
 
---- Demande confirmation puis pose une prime (la commande, et l'onglet Primes de /mf). Renvoie vrai si la
---- question est posée ; sinon faux et la raison, dite aussi dans le chat.
-function Bounties.Ask(name, gold, max, kind, done)
-  local function refuse(text)
-    ns.Print(text)
-    return false, text
-  end
+--- Les trois accès (commande, onglet et portrait) partagent les mêmes contrôles.
+function Bounties.Prepare(name, gold, max, kind, note)
   name, max = trim(name), max or 1
-  if not gold or gold < 1 or gold > ns.Data.BOUNTY_MAX_GOLD or max < 1 or max > ns.Data.BOUNTY_MAX_KILLS then
-    return refuse(string.format(L.BOUNTY_BAD_AMOUNT, ns.Data.BOUNTY_MAX_GOLD, ns.Data.BOUNTY_MAX_KILLS))
+  if not gold or gold < 1 or gold > ns.Data.BOUNTY_MAX_GOLD or max < 1 or max > ns.Data.BOUNTY_MAX_KILLS
+    or gold ~= math.floor(gold) or max ~= math.floor(max) then
+    return nil, string.format(L.BOUNTY_BAD_AMOUNT, ns.Data.BOUNTY_MAX_GOLD, ns.Data.BOUNTY_MAX_KILLS)
   end
   local guild = kind == "g"
   if name == "" then
     local why
     name, why = Bounties.TargetName(guild)
-    if not name then return refuse(why) end
+    if not name then return nil, why end
   end
-  if #name < 2 or #name > 64 then return refuse(L.BOUNTY_USAGE) end
+  if #name < 2 or #name > 64 then return nil, L.BOUNTY_USAGE end
   local label = guild and string.format(L.BOUNTY_GUILD_LABEL, name) or name
-  if mine(name, kind) then return refuse(string.format(L.BOUNTY_ALREADY, label)) end
+  if mine(name, kind) then return nil, string.format(L.BOUNTY_ALREADY, label) end
+  if note and Bounties.NoteLength(note) > 200 then return nil, L.BOUNTY_NOTE_LONG end
+  return { name = name, gold = gold, max = max, kind = kind, note = Bounties.Note(note), label = label }
+end
+
+function Bounties.Confirm(data)
+  local checked, why = Bounties.Prepare(data.name, data.gold, data.max, data.kind, data.note)
+  if not checked then return nil, why end
+  local entry, message = Bounties.Post(checked.name, checked.gold, checked.max, checked.kind, checked.note)
+  return entry, message or L.BOUNTY_FAILED
+end
+
+function Bounties.Ask(name, gold, max, kind, done)
+  local function refuse(text)
+    ns.Print(text)
+    return false, text
+  end
+  local data, why = Bounties.Prepare(name, gold, max, kind)
+  if not data then return refuse(why) end
   if not (ns.UI and ns.UI.ShowDialog) then
-    local entry, message = Bounties.Post(name, gold, max, kind)
-    if done then done(entry, message or L.BOUNTY_FAILED) end
+    local entry, message = Bounties.Confirm(data)
+    if done then done(entry, message) end
     return entry ~= nil, message
   end
   ns.UI.Dialogs.WFG_BOUNTY = ns.UI.Dialogs.WFG_BOUNTY or {
     button1 = L.BOUNTY_CONFIRM_YES,
     button2 = L.BOUNTY_CONFIRM_NO,
     OnAccept = function(_, data)
-      local entry, message
-      if mine(data.name, data.kind) then
-        message = string.format(L.BOUNTY_ALREADY, data.name)
-        ns.Print(message)
-      else
-        entry, message = Bounties.Post(data.name, data.gold, data.max, data.kind)
-      end
-      if data.done then data.done(entry, message or L.BOUNTY_FAILED) end
+      local entry, message = Bounties.Confirm(data)
+      if not entry then ns.Print(message) end
+      if data.done then data.done(entry, message) end
     end,
     OnDismiss = function(_, data) if data.done then data.done(nil, nil) end end,
   }
-  local text = string.format(max > 1 and L.BOUNTY_CONFIRM_MANY or L.BOUNTY_CONFIRM_ONE, gold, label, max, gold * max)
-  if guild then text = text .. "\n\n" .. L.BOUNTY_CONFIRM_GUILD end
-  local queued = ns.UI.ShowDialog("WFG_BOUNTY", text, {
-    name = name, gold = gold, max = max, kind = kind, done = done, dismissLabel = done and L.BOUNTY_EDIT,
-  })
+  local text = string.format(data.max > 1 and L.BOUNTY_CONFIRM_MANY or L.BOUNTY_CONFIRM_ONE,
+    data.gold, data.label, data.max, data.gold * data.max)
+  if kind == "g" then text = text .. "\n\n" .. L.BOUNTY_CONFIRM_GUILD end
+  data.done, data.dismissLabel = done, done and L.BOUNTY_EDIT
+  local queued = ns.UI.ShowDialog("WFG_BOUNTY", text, data)
   if not queued then return refuse(L.BOUNTY_PENDING) end
   return true
 end
@@ -570,10 +675,14 @@ end
 
 --- Les primes à redire à un membre qui se connecte : celles en cours, puis les annulées (pour qu'il les ferme).
 function Bounties.Digest()
-  local lines = {}
+  local lines, count = {}, 0
   for _, entry in ipairs(Bounties.Sorted(true)) do
-    if #lines >= ns.Data.BOUNTY_DIGEST_MAX then break end
-    if Bounties.Open(entry) or entry.cancelled then lines[#lines + 1] = Bounties.Encode(entry, false) end
+    if count >= ns.Data.BOUNTY_DIGEST_MAX then break end
+    if Bounties.Open(entry) or entry.cancelled then
+      lines[#lines + 1] = Bounties.Encode(entry, false)
+      appendNote(lines, entry)
+      count = count + 1
+    end
   end
   return lines
 end
@@ -587,7 +696,7 @@ local function answerRequest()
       ns.Trace("demande B : quelqu'un a déjà répondu")
       return
     end
-    for _, line in ipairs(lines) do send(line) end
+    sendLines(lines, 1)
     digests = digests + 1 -- ma réponse vaut pour les demandes en attente (l'écho n'en rajoutera pas)
   end)
 end
@@ -598,6 +707,7 @@ local function onAddonMessage(prefix, text, channel, sender)
   if type(text) ~= "string" then return end
   local kind = text:sub(1, 1)
   if kind == "B" then
+    if text:sub(1, 4) == "B\t2\t" then return receiveNote(text, sender) end
     local msg = Bounties.Decode(text)
     if not msg then return end
     if msg.request then
@@ -607,7 +717,7 @@ local function onAddonMessage(prefix, text, channel, sender)
     end
     if not msg.live then digests = digests + 1 end
     local ok, changed = pcall(Bounties.Merge, msg)
-    if not ok then ns.Store.LogError("bounties.merge", changed) end
+    if not ok then ns.Store.LogError("bounties.merge", changed) else expectNote(msg, sender) end
     ns.Trace("reçu B de %s : prime sur %s%s", tostring(sender), msg.name, (ok and changed) and "" or " (déjà connue)")
   elseif kind == "S" then
     local msg = Bounties.DecodeSeen(text)
@@ -635,7 +745,7 @@ function Bounties.Export()
     if entry.guid and entry.guid ~= "" then
       out[#out + 1] = {
         id = entry.id, guid = entry.guid, name = entry.name, gold = entry.gold, max = entry.max, t = entry.t,
-        cancelled = entry.cancelled, kind = entry.kind,
+        cancelled = entry.cancelled, kind = entry.kind, note = entry.authoredNote and entry.note or nil,
       }
     end
   end

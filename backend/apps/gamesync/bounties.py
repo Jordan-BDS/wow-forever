@@ -263,13 +263,19 @@ def _number(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def import_posted(raw: Any) -> int:
+def _note(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.replace("\x00", " ").split())[:200]
+
+
+def import_posted(raw: Any, *, user) -> int:
     """Primes posées en jeu (`/mf prime`), lues dans un export : celles du joueur et celles qu'il a reçues de
     guildiens, chacune avec l'identifiant que l'addon lui a donné. Le commanditaire est le propriétaire du
     personnage qui l'a posée : une prime d'un personnage inconnu du site attend l'export de son joueur.
     `kind` « g » : prime de guilde, `name` est le nom de la guilde visée.
-    Une prime déjà connue n'est pas recréée ; son annulation en jeu est reprise. Renvoie le nombre de primes
-    créées."""
+    Un relais peut créer la prime avant son auteur. Seul le compte du commanditaire peut y ajouter
+    son mot, une fois. Les exports plus anciens sans note ne l'effacent jamais."""
     created = 0
     for entry in raw if isinstance(raw, list) else []:
         if not isinstance(entry, dict):
@@ -303,6 +309,15 @@ def import_posted(raw: Any) -> int:
                 max_kills=int(max_kills), created_at=at, is_guild=entry.get("kind") == "g",
             )  # fmt: skip
             created += 1
+        if not bounty.note and bounty.poster_id == user.pk:
+            note = _note(entry.get("note"))
+            if (
+                note
+                and name.lower() == bounty.target_key
+                and (entry.get("kind") == "g") == bounty.is_guild
+                and Character.objects.filter(guid=guid, owner=user).exists()
+            ):
+                Bounty.objects.filter(pk=bounty.pk, note="").update(note=note)
         cancelled = _number(entry.get("cancelled"))
         if cancelled and cancelled > 0 and bounty.cancelled_at is None:
             try:
@@ -314,7 +329,7 @@ def import_posted(raw: Any) -> int:
     return created
 
 
-def companion_bounties() -> list[dict]:
+def companion_bounties(user=None) -> list[dict]:
     """Les primes dans les termes de l'addon, que le compagnon recopie dans `db.bounties` jeu fermé : celles
     en cours, et celles finies ou annulées depuis peu (`closed`) pour que l'addon cesse d'alerter.
     Identifiant : celui de l'addon pour une prime posée en jeu, « s » et son numéro pour une prime du site.
@@ -333,9 +348,12 @@ def companion_bounties() -> list[dict]:
                 "name": bounty.target_name,
                 "gold": bounty.amount // COPPER,
                 "item": f"{bounty.item_count} × {bounty.item.name}" if bounty.item else None,
+                "note": bounty.note or None,
                 "max": bounty.max_kills,
                 "t": int(bounty.created_at.timestamp()),
                 "by": bounty.poster.display_name,
+                # Le pseudonyme du site peut différer de celui du personnage connecté.
+                "mine": bounty.poster_id == user.pk if user else None,
                 "kills": counted,
                 "closed": closed,
                 "kind": "g" if bounty.is_guild else None,
@@ -370,7 +388,7 @@ def create(user, data: Any) -> Bounty:
         item_count = _whole(data.get("item_count", 1), "Objets par kill", 1, MAX_ITEMS)
     if not gold and item is None:
         raise BountyError("Une prime offre de l'or, des objets, ou les deux.")
-    note = " ".join(data["note"].split())[:200] if isinstance(data.get("note"), str) else ""
+    note = _note(data.get("note"))
     already = Bounty.objects.filter(
         poster=user, target_key=target.lower(), is_guild=guild, cancelled_at__isnull=True
     )

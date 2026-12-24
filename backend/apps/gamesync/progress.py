@@ -582,7 +582,7 @@ def companion_state(user) -> dict:
         "seed_at": _epoch(timezone.now()),
         "characters": characters,
         "wanted": companion_wanted(),
-        "bounties": companion_bounties(),
+        "bounties": companion_bounties(user),
     }
 
 

@@ -518,7 +518,7 @@ class TestTab:
 
 
 class TestPortraitMenu:
-    """Clic droit sur le portrait d'un joueur adverse : « Ajouter une prime » ouvre l'onglet, le nom rempli."""
+    """Le portrait propose la fiche joueur et conserve le formulaire des primes de guilde."""
 
     def menu(self, lua, g, tag="MENU_UNIT_ENEMY_PLAYER", unit="target"):
         lua.execute("""
@@ -529,20 +529,156 @@ class TestPortraitMenu:
         g._MENUS[tag](None, g._ROOT, lua.table(unit=unit))
         return list(g._ROOT.buttons.values())
 
-    def test_an_enemy_player_gets_the_entry_and_it_fills_the_form(self):
-        lua, g, mf = start()
-        lua.execute("_TARGET = { name = 'Sylvanas', class = 'HUNTER', player = true, hostile = true }")
-        (add,) = self.menu(lua, g)
-        assert add.text == "Ajouter une prime" and g._ROOT.dividers == 1
+    def click(self, button):
+        button.scripts.OnClick(button)
+
+    def test_portrait_to_confirmation_and_export(self):
+        lua, g, _ = start()
+        lua.execute("""
+            _TARGET = { name='Silex', surname='Noctelame', class='MAGE', race='Mort-vivant',
+              level=60, player=true, hostile=true, guild='Les Exilés', guid='Player-1-B' }
+            _ZONE, _SUBZONE = 'Féralas', 'Camp Mojache'
+        """)
+        add, guild = self.menu(lua, g)
+        assert add.text == "Prime" and g._ROOT.dividers == 1
         add.run()
-        panel = g.WoWForeverGuildeBounties
-        assert panel.shown is True and g._NS.UI.Shown("bounties") is True
-        assert (panel.name.text, panel.gold.text, panel.kills.text) == ("Sylvanas", "", "1")
-        assert not panel.guild.checked and "Indique l'or" in panel.status.text
-        # Il ne reste qu'à donner l'or : la prime part par la confirmation habituelle.
-        panel.gold.text = "30"
-        panel.post.scripts.OnClick(panel.post)
-        assert "30 po sur Sylvanas" in popup(g).message
+        card = g.WoWForeverGuildePlayerBounty
+        assert card.shown and card.mode == "edit" and not g._NS.UI.Shown("bounties")
+        assert "Silex Noctelame" in card.name.text and card.portrait.texture == "Portrait:Silex"
+        assert "Mort-vivant" in card.race.text and card.level.text == "60"
+        assert card.guild.text == "<Les Exilés>" and card.place.text == "Féralas · Camp Mojache"
+        assert card.gold.focused and not card.action.enabled and card.kills.text == "1"
+        self.click(card["values"][25])
+        self.click(card.more)
+        self.click(card.more)
+        assert card.gold.text == "25" and "75 po" in card.total.text
+        lua.execute("_TARGET = nil")
+        card.note.text = "  En   embuscade\nsur le pont. "
+        card.note.scripts.OnTextChanged()
+        self.click(card.action)
+        assert card.mode == "review" and "En embuscade sur le pont." in card.quote.text
+        assert bounties(g) == {} and not sent(g, "B")
+        self.click(card.back)
+        assert card.mode == "edit" and card.kills.text == "3" and "embuscade" in card.note.text
+        card.note.text = "Avec un druide à l’entrée."
+        card.gold.scripts.OnEnterPressed()
+        self.click(card.action)
+        assert card.mode == "done" and "Annonce envoyée" in card.info.text
+        (entry,) = bounties(g).values()
+        assert (entry.name, entry.gold, entry.max, entry.note) == (
+            "Silex Noctelame",
+            25,
+            3,
+            "Avec un druide à l’entrée.",
+        )
+        assert not card.note.text and not card.gold.text
+        assert sent(g, "B")[0].split("\t")[6:9] == [entry.name, "25", "3"]
+        assert sent(g, "B")[1].endswith(entry.note)
+        (posted,) = decode_export(logout_code(lua))["bounties"]
+        assert posted["note"] == entry.note and "zone" not in posted and "race" not in posted
+
+    def test_target_change_does_not_reuse_an_unrelated_portrait_or_destroy_a_draft(self):
+        lua, g, _ = start()
+        lua.execute(f"_TARGET = {GARROSH}")
+        (first,) = self.menu(lua, g)
+        lua.execute("_TARGET = {name='Autre', player=true, hostile=true, class='MAGE'}")
+        first.run()
+        card = g.WoWForeverGuildePlayerBounty
+        assert "Garrosh" in card.name.text and "Autre" not in card.portrait.texture
+        card.gold.text, card.note.text = "30", "À deux"
+        card.Hide(card)
+        first.run()
+        assert card.note.text == "À deux"
+        (second,) = self.menu(lua, g)
+        second.run()
+        assert popup(g).which == "WFG_BOUNTY_REPLACE"
+        self.click(popup(g).buttons[2])
+        assert "Garrosh" in card.name.text and card.gold.text == "30"
+        second.run()
+        self.click(popup(g).buttons[1])
+        assert "Autre" in card.name.text and not card.gold.text and not card.note.text
+        assert bounties(g) == {}
+
+    def test_focus_partial_data_and_invalid_fields(self):
+        lua, g, _ = start()
+        lua.execute("""
+            _COMBAT = true
+            _UNITS.focus = { name='Rival', player=true, hostile=true, class=_SECRET, level=-1,
+               race=_SECRET, guild=_SECRET, guid=_SECRET, noPortrait=true }
+        """)
+        (add,) = self.menu(lua, g, "MENU_UNIT_FOCUS", "focus")
+        add.run()
+        card = g.WoWForeverGuildePlayerBounty
+        assert card.shown and not card.race.text and not card.guild.text and not card.badge.shown
+        for amount, count in [("0", "1"), ("1", "101"), ("100001", "1"), ("12", "")]:
+            card.gold.text, card.kills.text = amount, count
+            card.kills.scripts.OnTextChanged()
+            assert not card.action.enabled
+            self.click(card.action)
+            assert card.mode == "edit" and card.problem.text
+        card.gold.text, card.kills.text, card.note.text = "100000", "100", "é" * 201
+        card.note.scripts.OnTextChanged()
+        assert not card.action.enabled
+        card.note.text = "é" * 200
+        card.note.scripts.OnTextChanged()
+        assert card.action.enabled and "10000000 po" in card.total.text and card.counter.text == "200 / 200"
+        g._GUILD = False
+        self.click(card.action)
+        self.click(card.action)
+        assert "localement" in card.info.text and not sent(g, "B")
+        assert len(bounties(g)) == 1 and not list(g._NS.db.errors.values())
+
+    def test_individual_contracts_are_distinct_from_guild_bounties_and_rechecked_on_confirmation(self):
+        lua, g, _ = start()
+        lua.execute(f"_TARGET = {KORKRON}")
+        g._NS.Bounties.Post("Les Kor'kron", 50, 1, "g")
+        jaina_posts(lua, g)
+        add, _ = self.menu(lua, g)
+        add.run()
+        card = g.WoWForeverGuildePlayerBounty
+        assert card.mode == "edit" and "Jaina" in card.otherText.text and len(card.others) == 1
+        self.click(card["values"][10])
+        self.click(card.action)
+        assert card.mode == "review"
+        g._NS.Bounties.Post("Garrosh", 75, 1, None, "Brouillard")
+        self.click(card.action)
+        assert card.mode == "mine" and "Brouillard" in card.quote.text
+        assert len(bounties(g)) == 3
+        add.run()
+        assert card.mode == "mine" and "75 po" in card.terms.text
+        self.click(card.action)
+        assert g._NS.UI.Shown("bounties")
+
+    def test_site_contract_and_note_are_recognized_even_with_a_different_account_name(self):
+        lua, g, _ = start()
+        lua.execute(f"_TARGET = {GARROSH}")
+        (add,) = self.menu(lua, g)
+        lua.execute("""
+            WoWForeverGuildeDB.bounties.s77 = {
+                id="s77", name="Garrosh Hurlenfer", gold=20, max=3, mine=true,
+                by="Nom du compte", note="À la tour nord."
+            }
+        """)
+        add.run()
+        card = g.WoWForeverGuildePlayerBounty
+        assert card.mode == "mine" and "À la tour nord." in card.quote.text
+        assert "60 po" in card.total.text and not card.editor.shown
+        assert decode_export(logout_code(lua))["bounties"] == []
+
+    def test_received_bounty_refreshes_the_open_card_without_losing_the_draft(self):
+        lua, g, _ = start()
+        lua.execute(f"_TARGET = {GARROSH}")
+        (add,) = self.menu(lua, g)
+        add.run()
+        card = g.WoWForeverGuildePlayerBounty
+        card.note.text = "Brouillon"
+        key = jaina_posts(lua, g)
+        receive(lua, f"B\t2\t{key}\t1\t1\tSur le pont")
+        g._ADVANCE(3)
+        assert card.other.shown and card.note.text == "Brouillon"
+        card.other.scripts.OnEnter(card.other)
+        assert "Sur le pont" in list(g.GameTooltip.lines.values())
+        assert not list(g._NS.db.errors.values())
 
     def test_a_guilded_enemy_also_offers_a_bounty_on_the_guild(self):
         lua, g, mf = start()
@@ -565,3 +701,50 @@ class TestPortraitMenu:
         assert self.menu(lua, g) == [] and g._ROOT.dividers == 0
         g._MENUS.MENU_UNIT_TARGET(None, g._ROOT, None)  # menu sans unité : rien, et pas d'erreur
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
+
+
+class TestBountyNotes:
+    def test_long_notes_are_optional_utf8_safe_and_bound_to_sender(self):
+        lua, g, _ = start()
+        note = "É" + "⚔" * 197 + "à!"
+        g._NS.Bounties.Post("Silex", 25, 3, None, note)
+        for _ in range(4):
+            g._ADVANCE(0.4)
+        main, *parts = sent(g, "B")
+        assert main.startswith("B\t1\t") and len(main.split("\t")) == 13
+        assert len(parts) > 1 and all(len(s.encode()) <= 255 for s in parts)
+        assert all(p.startswith("B\t2\t") for p in parts)
+        assert g._NS.Bounties.Decode(parts[0]) is None
+        other, mate, _ = start()
+        receive(other, main, "Thrall-Forever")
+        (entry,) = bounties(mate).values()
+        receive(other, parts[0], "Imposteur-Forever")
+        for part in reversed(parts[1:]):
+            receive(other, part, "Thrall-Forever")
+        assert entry.note is None
+        receive(other, parts[0], "Thrall-Forever")
+        assert entry.note == note
+        assert list(mate._NS.Bounties.Digest().values())[1:] == parts
+        (relay,) = decode_export(logout_code(other))["bounties"]
+        assert "note" not in relay  # seul le commanditaire signe son texte dans l'export
+        assert not list(mate._NS.db.errors.values())
+
+    def test_bad_fragments_are_ignored_and_a_later_digest_completes_the_tooltip(self):
+        lua, g, _ = start()
+        key = jaina_posts(lua, g)
+        entry = bounties(g)[key]
+        prefix = f"B\t2\t{key}\t"
+        for part in ["", "0\t1\ttest", "1\t9\ttest", "1\t1\t" + "a" * 201, "1\t2\tBonjour"]:
+            receive(lua, prefix + part)
+        g._ADVANCE(13)
+        receive(lua, prefix + "2\t2\ttest")
+        assert entry.note is None
+        jaina_posts(lua, g, live=0)
+        note = "|cff00ff00Embuscade|r près du pont"
+        g._FIRE("CHAT_MSG_ADDON", "WFG", prefix + "1\t1\t" + note, "WHISPER", "Jaina-Forever")
+        assert entry.note is None
+        receive(lua, prefix + "1\t1\t" + note)
+        assert entry.note == note
+        g._NS.MapUI.ShowBountyTooltip(entry, g.UIParent)
+        assert any("||cff00ff00Embuscade||r" in line for line in g.GameTooltip.lines.values())
+        assert not list(g._NS.db.errors.values())

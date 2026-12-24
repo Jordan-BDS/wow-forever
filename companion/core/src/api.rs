@@ -176,6 +176,12 @@ pub struct StateBounty {
     /// Objets offerts par kill, en clair (« 2 × Lotus noir »).
     #[serde(default)]
     pub item: Option<String>,
+    /// Mot du commanditaire. Les anciens serveurs ne le transmettent pas.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Appartenance au compte associé au compagnon, indépendante du nom du personnage.
+    #[serde(default)]
+    pub mine: Option<bool>,
     /// Kills payés au plus.
     #[serde(default)]
     pub max: i64,
