@@ -710,6 +710,8 @@ class TestRecipes:
         data = api_client.get("/api/sync/auctions/recipes/", {"q": "linen cloak"}).json()
         assert data["searching"] is True
         (row,) = data["results"]
+        by_id = api_client.get("/api/sync/auctions/recipes/", {"q": "#2387"}).json()
+        assert by_id["results"] == [row]
         # Le fil n'est pas à l'HV : le coût ne compte que le rouleau, et le dit.
         assert (row["recipe_id"], row["favorite"], row["cost"], row["missing"]) == (2387, False, 350, 1)
         assert (row["revenue"], row["profit"], row["margin"]) == (900, None, None)

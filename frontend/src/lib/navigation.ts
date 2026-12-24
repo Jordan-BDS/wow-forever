@@ -25,12 +25,12 @@ const tools: NavTab[] = [
 
 export const SHORTCUTS = [
   [personal, "Personnage principal, rerolls et synchronisation"],
-  [tools[0], "Prix, variations, alertes et favoris"],
-  [tools[1], "Demandes de la guilde"],
   [tools[2], "Trouver un artisan"],
-  [tools[3], "Rechercher dans le catalogue"],
-  [tools[4], "Explorer les arbres de classe"],
-  [tools[5], "Recettes et composants"],
+  [tools[5], "Catalogue, composants et recettes manquantes"],
+  [tools[1], "Demandes de craft à prendre ou à suivre"],
+  [tools[0], "Marché, alertes, favoris et coûts"],
+  [tools[3], "Comparer mon équipement"],
+  [tools[4], "Simuler une spécialisation"],
   [profile, "Compagnon, disponibilités et préférences Discord"],
 ] as const;
 

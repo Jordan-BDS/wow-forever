@@ -1,7 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useState } from "react";
+import { useDebounced } from "@/lib/useDebounced";
+import { DetailButton } from "@/components/DetailButton";
+import { useCompact } from "@/lib/useCompact";
+import { Link, useSearchParams, useLocation } from "react-router";
 import { api, errorMessage, fieldErrors, type CraftRequest, type RecipeIndex } from "@/api/client";
 import { unwrap, useCharacters, useGameData, useInvalidate } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
@@ -11,7 +14,8 @@ import { WowheadLink } from "@/components/wowhead";
 import { findClass, formatDateTime } from "@/lib/game";
 import { isOfficerOrAbove } from "@/lib/roles";
 import { useWowheadTooltips } from "@/lib/wowhead";
-import { requiredComponents } from "@/lib/craft";
+import { requiredComponents, estimateBalance } from "@/lib/craft";
+import { useRecipeCosts, formatMoney } from "@/api/auctions";
 
 type Scope = "open" | "mine" | "doable" | "all";
 const SCOPES: { value: Scope; label: string }[] = [
@@ -32,30 +36,23 @@ const MATERIALS_LABEL = {
   all: "Tous les composants fournis",
 };
 
-function useDebounced(value: string, delay = 250) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const id = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(id);
-  }, [value, delay]);
-  return debounced;
-}
-
 export function CraftsPage() {
+  const compact = useCompact();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const q = useDebounced(query.trim());
   const [scope, setScope] = useState<Scope>(params.has("demande") ? "all" : "open");
   const recipeId = Number(params.get("recette") ?? 0);
-  const [creating, setCreating] = useState(recipeId > 0);
+  const creating = recipeId > 0 || params.has("nouvelle");
+  const catalogue = useLocation().state?.catalogue;
+  const [selected, setSelected] = useState<number>();
   const picked = useQuery({
     queryKey: ["recipes", "by-id", recipeId],
     queryFn: () => unwrap(api.GET("/api/recipes/", { params: { query: { recipe: recipeId } } })),
     enabled: recipeId > 0,
   });
   function closeForm() {
-    setCreating(false);
-    if (recipeId) setParams({}, { replace: true });
+    setParams({}, { replace: true });
   }
   const gamedata = useGameData();
   const highlighted = Number(params.get("demande") ?? 0);
@@ -63,49 +60,74 @@ export function CraftsPage() {
   const crafters = useQuery({
     queryKey: ["recipes", "crafters", q],
     queryFn: () => unwrap(api.GET("/api/recipes/", { params: { query: { q, known: true } } })),
-    enabled: q.length >= 2,
+    enabled: q.length >= 2 && !creating,
     placeholderData: (previous) => previous,
   });
   const requests = useQuery({
     queryKey: ["craft-requests", scope],
+    enabled: !creating,
     refetchInterval: 30000,
     queryFn: () => unwrap(api.GET("/api/craft-requests/", { params: { query: { scope } } })),
   });
   useWowheadTooltips([crafters.data, requests.data]);
-
-  return (
-    <>
-      <PageTitle
-        actions={
-          <Button
-            variant={creating ? "ghost" : "primary"}
-            onClick={() => (creating ? closeForm() : setCreating(true))}
-          >
-            {creating ? "Annuler" : "Nouvelle demande"}
-          </Button>
-        }
-      >
-        Crafts
-      </PageTitle>
-
-      {creating &&
-        (recipeId > 0 && picked.isPending ? (
+  const current = requests.data?.find((x) => x.id === (selected ?? highlighted)) ?? requests.data?.[0];
+  const detail = current && (
+    <RequestCard key={current.id} craft={current} highlighted={current.id === highlighted} />
+  );
+  if (creating)
+    return (
+      <>
+        <PageTitle
+          actions={
+            typeof catalogue === "string" ? (
+              <Link replace to={"/recettes?" + catalogue}>
+                ← Retour aux résultats
+              </Link>
+            ) : (
+              <Button variant="ghost" onClick={closeForm}>
+                Annuler
+              </Button>
+            )
+          }
+          showTabs={false}
+        >
+          Demande de craft
+        </PageTitle>
+        {recipeId > 0 && picked.isPending ? (
           <Spinner />
+        ) : recipeId > 0 && !picked.data?.[0] ? (
+          <Card role="alert">
+            Recette indisponible. <Link to="/recettes">Retour aux recettes</Link>
+          </Card>
         ) : (
           <RequestForm
             key={recipeId}
             initial={picked.data?.[0] ?? null}
-            onDone={() => {
-              closeForm();
+            onDone={(id) => {
+              setParams({ demande: String(id) }, { replace: true });
               setScope("mine");
+              setSelected(undefined);
             }}
           />
-        ))}
-
-      <section className="mb-6">
-        <h2 className="mb-2 text-sm text-muted">Qui sait crafter ?</h2>
+        )}
+      </>
+    );
+  return (
+    <>
+      <PageTitle
+        actions={
+          <Link className="action action-primary" to="?nouvelle=1">
+            + Nouvelle demande
+          </Link>
+        }
+      >
+        Demandes de craft
+      </PageTitle>
+      <details className="mb-4" open={!!params.get("q")}>
+        <summary className="text-gold mb-2">Qui sait crafter ?</summary>
         <Card className="space-y-3">
           <Input
+            aria-label="Nom de recette ou d’objet"
             value={query}
             placeholder="Nom de recette ou d'objet (FR ou EN)…"
             onChange={(e) => setQuery(e.target.value)}
@@ -141,7 +163,7 @@ export function CraftsPage() {
                     <Button
                       onClick={() => {
                         setParams({ recette: String(recipe.id) });
-                        setCreating(true);
+
                         window.scrollTo({ top: 0 });
                       }}
                     >
@@ -166,17 +188,19 @@ export function CraftsPage() {
             </ul>
           )}
         </Card>
-      </section>
-
+      </details>
       <section>
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <h2 className="text-sm text-muted">Demandes</h2>
+        <div className="between mb-4">
+          <Link to="/recettes">Catalogue des recettes →</Link>
           <div className="ml-auto flex flex-wrap gap-1.5">
             {SCOPES.map((s) => (
               <button
                 key={s.value}
                 type="button"
-                onClick={() => setScope(s.value)}
+                onClick={() => {
+                  setScope(s.value);
+                  setSelected(undefined);
+                }}
                 className="option"
                 aria-pressed={scope === s.value}
               >
@@ -185,18 +209,30 @@ export function CraftsPage() {
             ))}
           </div>
         </div>
-        {requests.isPending ? (
+        {requests.isError ? (
+          <Card role="alert">Demandes indisponibles.</Card>
+        ) : requests.isPending ? (
           <Spinner />
         ) : requests.data?.length === 0 ? (
           <Card className="text-sm text-muted">Aucune demande ici.</Card>
         ) : (
-          <div className="space-y-2">
-            {requests.data
-              ?.slice()
-              .sort((a, b) => Number(b.id === highlighted) - Number(a.id === highlighted))
-              .map((craft) => (
-                <RequestCard key={craft.id} craft={craft} highlighted={craft.id === highlighted} />
+          <div className="review-split">
+            <div className="collection divide-y divide-border">
+              {requests.data?.map((r) => (
+                <div key={r.id}>
+                  <DetailButton active={r.id === current?.id} onClick={() => setSelected(r.id)}>
+                    <img className="size-9 rounded" src={r.recipe.icon_url} alt="" />
+                    <span className="flex-1">
+                      {r.quantity} × {r.recipe.name}
+                      <small className="block text-muted">{r.requester.display_name}</small>
+                    </span>
+                    <small className="text-gold">{STATUS_LABEL[r.status]}</small>
+                  </DetailButton>
+                  {compact && r.id === current?.id && detail}
+                </div>
               ))}
+            </div>
+            {!compact && detail}
           </div>
         )}
       </section>
@@ -248,7 +284,10 @@ function RequestCard({ craft, highlighted }: { craft: CraftRequest; highlighted:
       setError(null);
       return invalidate(["craft-requests"]);
     },
-    onError: (e) => setError(errorMessage(e)),
+    onError: (e) => {
+      setError(errorMessage(e));
+      void invalidate(["craft-requests"]);
+    },
   });
 
   const canTake =
@@ -260,7 +299,7 @@ function RequestCard({ craft, highlighted }: { craft: CraftRequest; highlighted:
   return (
     <Card
       className={clsx(
-        "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 text-sm md:grid-cols-[auto_minmax(0,1fr)_auto]",
+        "review-detail grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 text-sm",
         highlighted && "border-gold/60",
         !["open", "taken"].includes(craft.status) && "opacity-60",
       )}
@@ -319,8 +358,21 @@ function RequestCard({ craft, highlighted }: { craft: CraftRequest; highlighted:
           )}
           {craft.note && <span className="mt-1 block break-words text-text">« {craft.note} »</span>}
         </div>
+        {["open", "taken"].includes(craft.status) && (
+          <p className="notice my-3">
+            {canTake
+              ? "Tu peux prendre cette demande."
+              : craft.status === "taken"
+                ? isCrafter
+                  ? "Organise la remise avec le demandeur."
+                  : "En cours de fabrication."
+                : isRequester
+                  ? "En attente d’un artisan."
+                  : "En attente d’un artisan éligible."}
+          </p>
+        )}
         {craft.components?.length > 0 && (
-          <details className="mt-2">
+          <details open className="mt-2">
             <summary className="cursor-pointer text-xs text-gold">
               Composants ·{" "}
               {craft.components.some((c) => c.remaining === null)
@@ -349,11 +401,15 @@ function RequestCard({ craft, highlighted }: { craft: CraftRequest; highlighted:
         )}
         {error && <p className="text-xs text-danger">{error}</p>}
       </div>
-      <div className="col-start-2 flex flex-wrap items-center gap-2 empty:hidden md:col-start-3">
+      <div className="col-span-2 choices empty:hidden">
         {canTake && (
           <>
             {eligible.length > 1 && (
-              <Select value={characterId ?? ""} onChange={(e) => setCharacterId(Number(e.target.value))}>
+              <Select
+                aria-label="Personnage artisan"
+                value={characterId ?? ""}
+                onChange={(e) => setCharacterId(Number(e.target.value))}
+              >
                 {eligible.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -386,7 +442,7 @@ function RequestCard({ craft, highlighted }: { craft: CraftRequest; highlighted:
   );
 }
 
-function RequestForm({ initial, onDone }: { initial: RecipeIndex | null; onDone: () => void }) {
+function RequestForm({ initial, onDone }: { initial: RecipeIndex | null; onDone: (id: number) => void }) {
   const invalidate = useInvalidate();
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim());
@@ -408,21 +464,32 @@ function RequestForm({ initial, onDone }: { initial: RecipeIndex | null; onDone:
     quantity <= 200 &&
     Object.values(supplied).every((n) => Number.isInteger(n) && n >= 0);
   useWowheadTooltips([recipe]);
-  const [target, setTarget] = useState<number | "">("");
+  const [params] = useSearchParams();
+  const [target, setTarget] = useState<number | "">(
+    () =>
+      initial?.crafters.find((c) => c.owner_id !== me.id && c.character_id === Number(params.get("artisan")))
+        ?.character_id ?? "",
+  );
+  const costs = useRecipeCosts(
+    { house: params.get("hv") ?? "", q: "#" + recipe?.id, page: 1, scope: "all" },
+    !!recipe && parts.length > 0,
+  );
+  const rates = costs.data?.results.find((r) => r.recipe_id === recipe?.id)?.reagents ?? [];
+  const remainingCost = estimateBalance(parts, supplied, rates);
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const gamedata = useGameData();
 
   const results = useQuery({
     queryKey: ["recipes", "search", q],
-    queryFn: () => unwrap(api.GET("/api/recipes/", { params: { query: { q } } })),
+    queryFn: () => unwrap(api.GET("/api/recipes/", { params: { query: { q, known: true } } })),
     enabled: q.length >= 2 && !recipe,
   });
 
   const create = useMutation({
     mutationFn: async () => {
       if (!recipe) throw { detail: "Choisis une recette." };
-      const { error } = await api.POST("/api/craft-requests/", {
+      const { error, data } = await api.POST("/api/craft-requests/", {
         body: {
           recipe_id: recipe.id,
           recipient_id: recipient ? Number(recipient) : null,
@@ -433,186 +500,254 @@ function RequestForm({ initial, onDone }: { initial: RecipeIndex | null; onDone:
           target_character_id: target === "" ? null : target,
         },
       });
-      if (error) throw error;
+      if (error || !data) throw error ?? new Error();
+      return data.id;
     },
-    onSuccess: async () => {
+    onSuccess: async (id) => {
       await invalidate(["craft-requests"]);
-      onDone();
+      onDone(id);
     },
     onError: (e) => setErrors(fieldErrors(e)),
   });
 
   return (
-    <Card className="mb-6 space-y-3">
-      <h3 className="font-display text-lg">Nouvelle demande de craft</h3>
-      {recipe ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <img src={recipe.icon_url} alt="" className="size-8 rounded border border-border" />
-          <span className="font-medium">{recipe.name}</span>
-          <span className="min-w-0 text-muted">
-            {gamedata.data?.professions.find((p) => p.slug === recipe.profession)?.name} {recipe.min_skill} ·{" "}
-            {recipe.crafters.length} crafteur{recipe.crafters.length > 1 && "s"} dans la guilde
-          </span>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setRecipe(null);
-              setTarget("");
-              setQuantity(1);
-              setMaterials("none");
-              setOffers({});
-              setErrors({});
-            }}
-          >
-            Changer
-          </Button>
-        </div>
-      ) : (
-        <Field label="Recette (nom de recette ou d'objet)">
-          <Input value={query} autoFocus onChange={(e) => setQuery(e.target.value)} />
-          {results.data && results.data.length > 0 && (
-            <ul className="mt-1 max-h-60 divide-y divide-border/60 overflow-y-auto rounded-md border border-border bg-bg text-sm">
-              {results.data.map((r) => (
-                <li key={r.id}>
-                  <button
-                    type="button"
-                    onClick={() => setRecipe(r)}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-2"
-                  >
-                    <img src={r.icon_url} alt="" className="size-6 rounded" loading="lazy" />
-                    <span className="flex-1 truncate">{r.name}</span>
-                    <span className="text-xs text-muted">
-                      {r.crafters.length ? `${r.crafters.length} crafteur(s)` : "personne ne la connaît"}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Field>
-      )}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Quantité">
-          <Input
-            type="number"
-            min={1}
-            max={200}
-            value={quantity}
-            onChange={(e) => setQuantity(Number(e.target.value))}
-          />
-        </Field>
-        <Field label="Personnage destinataire">
-          <Select className="w-full" value={recipient} onChange={(e) => setRecipient(e.target.value)}>
-            <option value="">Mon compte</option>
-            {mine.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} {c.surname}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {recipe && !parts.length && (
-          <Field label="Composants">
-            <Select
-              className="w-full"
-              value={materials}
-              onChange={(e) => setMaterials(e.target.value as typeof materials)}
+    <div className="review-split">
+      <Card className="space-y-4">
+        {recipe ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <img src={recipe.icon_url} alt="" className="size-8 rounded border border-border" />
+            <span className="font-medium">{recipe.name}</span>
+            <span className="min-w-0 text-muted">
+              {gamedata.data?.professions.find((p) => p.slug === recipe.profession)?.name} {recipe.min_skill}{" "}
+              · {recipe.crafters.length} crafteur{recipe.crafters.length > 1 && "s"} dans la guilde
+            </span>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setRecipe(null);
+                setTarget("");
+                setQuantity(1);
+                setMaterials("none");
+                setOffers({});
+                setErrors({});
+              }}
             >
-              {(Object.keys(MATERIALS_LABEL) as (keyof typeof MATERIALS_LABEL)[]).map((k) => (
-                <option key={k} value={k}>
-                  {MATERIALS_LABEL[k]}
+              Changer
+            </Button>
+          </div>
+        ) : (
+          <Field label="Recette (nom de recette ou d'objet)">
+            <Input value={query} autoFocus onChange={(e) => setQuery(e.target.value)} />
+            {results.data && results.data.length > 0 && (
+              <ul className="mt-1 max-h-60 divide-y divide-border/60 overflow-y-auto rounded-md border border-border bg-bg text-sm">
+                {results.data.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      onClick={() => setRecipe(r)}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-2"
+                    >
+                      <img src={r.icon_url} alt="" className="size-6 rounded" loading="lazy" />
+                      <span className="flex-1 truncate">{r.name}</span>
+                      <span className="text-xs text-muted">
+                        {r.crafters.length ? `${r.crafters.length} crafteur(s)` : "personne ne la connaît"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Field>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Quantité">
+            <Input
+              type="number"
+              min={1}
+              max={200}
+              value={quantity}
+              onChange={(e) => setQuantity(Number(e.target.value))}
+            />
+          </Field>
+          <Field label="Personnage destinataire">
+            <Select className="w-full" value={recipient} onChange={(e) => setRecipient(e.target.value)}>
+              <option value="">Mon compte</option>
+              {mine.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} {c.surname}
                 </option>
               ))}
             </Select>
           </Field>
-        )}
-        <Field label="Crafteur ciblé (facultatif)">
-          <Select
-            className="w-full"
-            value={target}
-            disabled={!recipe}
-            onChange={(e) => setTarget(e.target.value === "" ? "" : Number(e.target.value))}
-          >
-            <option value="">Ouvert à tous</option>
-            {recipe?.crafters
-              .filter((c) => c.owner_id !== me.id)
-              .map((c) => (
-                <option key={c.character_id} value={c.character_id}>
-                  {c.name} ({c.owner_name}, {c.skill})
-                </option>
-              ))}
-          </Select>
-        </Field>
-      </div>
-      {parts.length > 0 && (
-        <div className="space-y-3 rounded-md border border-border bg-bg p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="mr-auto text-sm text-gold">
-              Composants
-              {(recipe?.quantity ?? 1) > 1 &&
-                " · " + Math.ceil(quantity / (recipe?.quantity ?? 1)) + " fabrication(s)"}
-            </h4>
-            <Button variant="ghost" onClick={() => setMaterials("all")}>
-              Tout fournir
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setMaterials("none");
-                setOffers({});
-              }}
+          {recipe && !parts.length && (
+            <Field label="Composants">
+              <Select
+                className="w-full"
+                value={materials}
+                onChange={(e) => setMaterials(e.target.value as typeof materials)}
+              >
+                {(Object.keys(MATERIALS_LABEL) as (keyof typeof MATERIALS_LABEL)[]).map((k) => (
+                  <option key={k} value={k}>
+                    {MATERIALS_LABEL[k]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <Field label="Crafteur ciblé (facultatif)">
+            <Select
+              className="w-full"
+              value={target}
+              disabled={!recipe}
+              onChange={(e) => setTarget(e.target.value === "" ? "" : Number(e.target.value))}
             >
-              Ne rien fournir
-            </Button>
-          </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_4rem_auto] items-center gap-x-2 gap-y-2 text-xs tabular-nums sm:gap-x-5 sm:text-sm">
-            <span>Objet</span>
-            <span>Requis</span>
-            <span>Je fournis</span>
-            <span>Reste</span>
-            {parts.map((p) => (
-              <div className="contents" key={p.item_id}>
-                <WowheadLink kind="item" id={p.item_id} className="break-words">
-                  {p.name}
-                </WowheadLink>
-                <span>{p.count}</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={p.count}
-                  value={supplied[p.item_id]}
-                  aria-label={"Quantité fournie · " + p.name}
-                  onChange={(e) => {
-                    setMaterials("partial");
-                    setOffers({ ...supplied, [p.item_id]: Number(e.target.value) });
-                  }}
-                />
-                <span className={supplied[p.item_id] === p.count ? "text-muted" : "text-gold"}>
-                  {p.count - supplied[p.item_id]}
-                </span>
-              </div>
-            ))}
-          </div>
-          <div className="text-xs text-muted">
-            Le reste est à fournir par l’artisan. Seul l’addon peut lire tes sacs.
-          </div>
+              <option value="">Ouvert à tous</option>
+              {recipe?.crafters
+                .filter((c) => c.owner_id !== me.id)
+                .map((c) => (
+                  <option key={c.character_id} value={c.character_id}>
+                    {c.name} ({c.owner_name}, {c.skill})
+                  </option>
+                ))}
+            </Select>
+          </Field>
         </div>
-      )}
-      <Field
-        label={recipe?.profession === "enchanting" ? "Lieu et disponibilités" : "Note (pourboire, urgence…)"}
-      >
-        <Input value={note} maxLength={240} onChange={(e) => setNote(e.target.value)} />
-      </Field>
-      <div className="flex items-center gap-3">
-        <Button disabled={!recipe || !valid || create.isPending} onClick={() => create.mutate()}>
-          Envoyer la demande
-        </Button>
-        {Object.values(errors).map((error, i) => (
-          <span key={i} className="text-sm text-danger">
-            {error}
-          </span>
-        ))}
-      </div>
-    </Card>
+        {parts.length > 0 && (
+          <div className="space-y-3 rounded-md border border-border bg-bg p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="mr-auto text-sm text-gold">
+                Composants
+                {(recipe?.quantity ?? 1) > 1 &&
+                  " · " + Math.ceil(quantity / (recipe?.quantity ?? 1)) + " fabrication(s)"}
+              </h4>
+              <Button variant="ghost" onClick={() => setMaterials("all")}>
+                Tout fournir
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setMaterials("none");
+                  setOffers({});
+                }}
+              >
+                Ne rien fournir
+              </Button>
+            </div>
+            <div className="divide-y divide-border">
+              {parts.map((p) => {
+                const remaining = p.count - supplied[p.item_id];
+                const price = rates.find((r) => r.item_id === p.item_id)?.price;
+                return (
+                  <div key={p.item_id} className="py-3 space-y-2">
+                    <div className="between">
+                      <WowheadLink kind="item" id={p.item_id}>
+                        {p.name}
+                      </WowheadLink>
+                      <span className="text-sm text-muted">Requis × {p.count}</span>
+                    </div>
+                    <div className="between text-sm">
+                      <label className="choices">
+                        Je fournis
+                        <Input
+                          className="w-20"
+                          type="number"
+                          min={0}
+                          max={p.count}
+                          value={supplied[p.item_id]}
+                          aria-label={"Quantité fournie · " + p.name}
+                          onChange={(e) => {
+                            setMaterials("partial");
+                            setOffers({
+                              ...supplied,
+                              [p.item_id]: Math.max(0, Math.min(p.count, Number(e.target.value))),
+                            });
+                          }}
+                        />
+                      </label>
+                      <strong className={remaining ? "text-gold" : "text-success"}>Reste {remaining}</strong>
+                    </div>
+                    <small className="text-muted">
+                      HV · {price == null ? "Prix inconnu" : formatMoney(price) + " / unité"}
+                    </small>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="text-xs text-muted">
+              Le reste est à fournir par l’artisan. Seul l’addon peut lire tes sacs.
+            </div>
+          </div>
+        )}
+      </Card>
+      <Card className="space-y-4 bg-gradient-to-br from-surface-2 to-surface">
+        <div className="eyebrow">Pour l’artisan</div>
+        {recipe && (
+          <h2>
+            {quantity} × {recipe.name}
+          </h2>
+        )}
+        {parts.length > 0 && (
+          <>
+            <div aria-live="polite" className="between">
+              <span>Reste estimé à l’HV</span>
+              <strong className="text-gold">
+                {remainingCost == null
+                  ? costs.isFetching
+                    ? "Chargement…"
+                    : "Prix incomplet"
+                  : formatMoney(remainingCost)}
+              </strong>
+            </div>
+            <p className="text-sm text-muted">
+              {costs.data?.house && costs.data.house + " · "}Hors pourboire
+            </p>
+            <details>
+              <summary className="text-gold">Détail du coût</summary>
+              {parts.map((p) => {
+                const count = p.count - supplied[p.item_id],
+                  price = rates.find((r) => r.item_id === p.item_id)?.price;
+                return (
+                  <div key={p.item_id} className="between mt-2">
+                    <span>
+                      {p.name} × {count}
+                    </span>
+                    {!count ? "Fourni" : price == null ? "Non coté" : formatMoney(price * count)}
+                  </div>
+                );
+              })}
+            </details>
+          </>
+        )}
+        {!valid && (
+          <p role="alert" className="text-danger">
+            Indique une quantité de 1 à 200 et des composants en nombres entiers.
+          </p>
+        )}
+        {recipe && !recipe.crafters.length && <p role="alert">Aucun artisan connu pour cette recette.</p>}
+        {recipe?.profession === "enchanting" && (
+          <p className="notice">Précise quand et où retrouver l’enchanteur en jeu.</p>
+        )}
+        <Field
+          label={
+            recipe?.profession === "enchanting" ? "Lieu et disponibilités" : "Note (pourboire, urgence…)"
+          }
+        >
+          <Input value={note} maxLength={240} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <div className="choices">
+          <Button
+            disabled={!recipe?.crafters.length || !valid || create.isPending}
+            onClick={() => create.mutate()}
+          >
+            Envoyer la demande
+          </Button>
+          {Object.values(errors).map((error, i) => (
+            <span key={i} className="text-sm text-danger">
+              {error}
+            </span>
+          ))}
+        </div>
+      </Card>
+    </div>
   );
 }

@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { useCurrentUser } from "@/auth/useCurrentUser";
 import {
   useAuctionHistory,
   useSetItemAlerts,
@@ -160,6 +162,8 @@ export function ItemDetail({
 
 function Alerts({ row }: { row: AuctionRow }) {
   const [editing, setEditing] = useState(false);
+  const me = useCurrentUser();
+  const allowed = me?.dm_enabled !== false && !me?.dm_muted_kinds?.includes("auction");
   const hit = crossed(row);
   const has = row.buy_price != null || row.sell_price != null;
   return (
@@ -172,6 +176,12 @@ function Alerts({ row }: { row: AuctionRow }) {
         <button className="hv-action" aria-expanded={editing} onClick={() => setEditing(!editing)}>
           {editing ? "Annuler" : has ? "Modifier" : "Configurer"}
         </button>
+      </div>
+      <div className="between text-sm">
+        <span className={allowed ? "text-success" : "text-gold"}>
+          {allowed ? "MP autorisés" : "MP désactivés"}
+        </span>
+        <Link to="/profil?vue=discord">Préférences Discord →</Link>
       </div>
       {editing ? (
         <AlertEditor row={row} onDone={() => setEditing(false)} />
@@ -191,9 +201,7 @@ function Alerts({ row }: { row: AuctionRow }) {
               )}
             </div>
           ) : (
-            <p className="hv-note">
-              Reçois un message privé quand le prix franchit ton seuil d’achat ou de vente.
-            </p>
+            <p className="hv-note">Définis un seuil d’achat ou de vente pour cet objet.</p>
           )}
           {hit && (
             <p className="hv-hit">
@@ -235,6 +243,15 @@ function AlertEditor({ row, onDone }: { row: AuctionRow; onDone: () => void }) {
   };
   return (
     <form onSubmit={submit} className="hv-fields space-y-2 text-xs text-muted">
+      <div className="between">
+        <span>
+          Prix actuel · <Money copper={row.gone ? null : row.price} />
+        </span>
+        <span>
+          Seuils enregistrés · Achat <Money copper={row.buy_price} /> / Vente{" "}
+          <Money copper={row.sell_price} />
+        </span>
+      </div>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
         <CoinsInput label="Achat au prix indiqué ou en dessous" value={buy} onChange={setBuy} />
         <CoinsInput label="Vente au prix indiqué ou au-dessus" value={sell} onChange={setSell} />
@@ -243,8 +260,8 @@ function AlertEditor({ row, onDone }: { row: AuctionRow; onDone: () => void }) {
         </Button>
       </div>
       <p>
-        Le bot Discord t’écrit en privé quand le prix minimum franchit un seuil. Vide un seuil pour le
-        supprimer.{!row.favorite && " Enregistrer ajoute cet objet à tes favoris."}
+        Les seuils ne modifient pas tes autorisations Discord. Vide un seuil pour le supprimer.
+        {!row.favorite && " Enregistrer ajoute cet objet à tes favoris."}
       </p>
       {save.isError && (
         <p role="alert" className="text-danger">

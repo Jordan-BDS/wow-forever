@@ -440,7 +440,7 @@ def cancel(user, bounty: Bounty) -> None:
     bounty.save(update_fields=["cancelled_at"])
 
 
-def pay(user, bounty: Bounty, hunter_id: Any) -> BountyPayment:
+def pay(user, bounty: Bounty, hunter_id: Any, *, expected: Any = None) -> BountyPayment:
     """Déclare payé tout ce que la prime doit encore à un chasseur."""
     if not can_pay(user, bounty):
         raise BountyError("Seul le commanditaire de la prime, ou le GM, déclare un paiement.")
@@ -450,6 +450,8 @@ def pay(user, bounty: Bounty, hunter_id: Any) -> BountyPayment:
         due = next((d for d in dues if d["hunter"]["id"] == hunter_id), None)
         if due is None or (not due["owed"] and not due["items_owed"]):
             raise BountyError("Cette prime ne doit rien à ce joueur.")
+        if expected is not None and expected != {"amount": due["owed"], "items": due["items_owed"]}:
+            raise BountyError("La somme a changé. Actualise les comptes avant de confirmer.")
         return BountyPayment.objects.create(
             bounty=bounty, hunter_id=hunter_id, amount=due["owed"], item_count=due["items_owed"],
             recorded_by=user,

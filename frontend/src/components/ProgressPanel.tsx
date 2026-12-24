@@ -105,22 +105,6 @@ function ProgressContent({ character, p }: { character: Character; p: CharacterP
         )}
       </div>
 
-      <section>
-        <h3 className="mb-2 font-display text-lg">Activité</h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          <Tile label="Boss tués" tile={tiles.boss_kills} />
-          <Tile label="Donjons terminés" tile={tiles.dungeons_done} />
-          <Tile label="Raids terminés" tile={tiles.raids_done} />
-          <Tile label="Créatures tuées" tile={tiles.kills} />
-          <Tile label="Morts" tile={tiles.deaths} danger />
-          <Tile label="Champs de bataille" tile={tiles.bg_played} />
-          <Tile label="BG gagnés" tile={tiles.bg_won} />
-          <Tile label="Victoires honorables" tile={tiles.hk} />
-          <Tile label="Quêtes rendues" tile={tiles.quests} />
-          <Tile label="Objets fabriqués" tile={tiles.crafted_total} />
-        </div>
-      </section>
-
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="space-y-2">
           <h3 className="font-display text-lg">Accès aux raids</h3>
@@ -137,6 +121,11 @@ function ProgressContent({ character, p }: { character: Character; p: CharacterP
                 </li>
               ))}
             </ul>
+          )}
+          {(p.bosses ?? []).length > 0 && (
+            <a className="inline-block py-2 text-sm" href="#boss">
+              Détail des boss →
+            </a>
           )}
         </Card>
         <Card className="space-y-2">
@@ -179,6 +168,21 @@ function ProgressContent({ character, p }: { character: Character; p: CharacterP
           )}
         </Card>
       </div>
+      <section>
+        <h3 className="mb-2 font-display text-lg">Activité</h3>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <Tile label="Boss tués" tile={tiles.boss_kills} />
+          <Tile label="Donjons terminés" tile={tiles.dungeons_done} />
+          <Tile label="Raids terminés" tile={tiles.raids_done} />
+          <Tile label="Créatures tuées" tile={tiles.kills} />
+          <Tile label="Morts" tile={tiles.deaths} danger />
+          <Tile label="Champs de bataille" tile={tiles.bg_played} />
+          <Tile label="BG gagnés" tile={tiles.bg_won} />
+          <Tile label="Victoires honorables" tile={tiles.hk} />
+          <Tile label="Quêtes rendues" tile={tiles.quests} />
+          <Tile label="Objets fabriqués" tile={tiles.crafted_total} />
+        </div>
+      </section>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="space-y-2">
@@ -244,7 +248,9 @@ function ProgressContent({ character, p }: { character: Character; p: CharacterP
 
       {(p.bosses ?? []).length > 0 && (
         <Card className="space-y-2">
-          <h3 className="font-display text-lg">Boss tués</h3>
+          <h3 id="boss" className="font-display text-lg scroll-mt-4">
+            Boss tués
+          </h3>
           <div className="nav-scroll -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
             <table className="w-full min-w-[30rem] whitespace-nowrap text-sm">
               <thead>

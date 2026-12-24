@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import {
   api,
   fieldErrors,
@@ -193,88 +193,94 @@ function CharacterForm({
         }}
       >
         <Card className="space-y-4">
-          <h2 className="font-display text-lg">Identité</h2>
-          {locked && (
-            <p className="rounded-md border border-gold/40 bg-bg/50 px-3 py-2 text-xs text-muted">
-              Nom, classe, race, niveau, spécialisation et métiers viennent du jeu et se mettent à jour à
-              chaque envoi de l'addon. Ici tu règles seulement tes rôles, ton main et ta note.
-            </p>
+          <h2 className="sheet-title">{locked ? "Rôles et note" : "Identité"}</h2>
+          {!locked && (
+            <>
+              {" "}
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Prénom du personnage">
+                  <Input
+                    value={form.name}
+                    maxLength={24}
+                    required
+                    disabled={locked}
+                    onChange={(e) => update({ name: e.target.value })}
+                  />
+                  <FieldError message={errors.name} />
+                </Field>
+                <Field label="Nom de famille (Forever)">
+                  <Input
+                    value={form.surname}
+                    maxLength={24}
+                    placeholder="Rempli par l'addon"
+                    disabled={locked}
+                    onChange={(e) => update({ surname: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Classe">
+                  <Select
+                    className="w-full"
+                    value={form.player_class}
+                    required
+                    disabled={locked}
+                    onChange={(e) => onClassChange(e.target.value)}
+                  >
+                    <option value="">—</option>
+                    {data?.classes.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Race">
+                  <Select
+                    className="w-full"
+                    value={form.race}
+                    required
+                    disabled={locked || !form.player_class}
+                    onChange={(e) => update({ race: e.target.value })}
+                  >
+                    <option value="">—</option>
+                    {races.map((r) => (
+                      <option key={r.slug} value={r.slug}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <FieldError message={errors.race} />
+                </Field>
+              </div>
+            </>
           )}
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Prénom du personnage">
-              <Input
-                value={form.name}
-                maxLength={24}
-                required
-                disabled={locked}
-                onChange={(e) => update({ name: e.target.value })}
-              />
-              <FieldError message={errors.name} />
-            </Field>
-            <Field label="Nom de famille (Forever)">
-              <Input
-                value={form.surname}
-                maxLength={24}
-                placeholder="Rempli par l'addon"
-                disabled={locked}
-                onChange={(e) => update({ surname: e.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Classe">
-              <Select
-                className="w-full"
-                value={form.player_class}
-                required
-                disabled={locked}
-                onChange={(e) => onClassChange(e.target.value)}
-              >
-                <option value="">—</option>
-                {data?.classes.map((c) => (
-                  <option key={c.slug} value={c.slug}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Race">
-              <Select
-                className="w-full"
-                value={form.race}
-                required
-                disabled={locked || !form.player_class}
-                onChange={(e) => update({ race: e.target.value })}
-              >
-                <option value="">—</option>
-                {races.map((r) => (
-                  <option key={r.slug} value={r.slug}>
-                    {r.name}
-                  </option>
-                ))}
-              </Select>
-              <FieldError message={errors.race} />
-            </Field>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Niveau">
-              <Input
-                type="number"
-                min={1}
-                max={60}
-                value={form.level}
-                disabled={locked}
-                onChange={(e) => update({ level: Number(e.target.value) })}
-              />
-              <FieldError message={errors.level} />
-            </Field>
+          <div className={locked ? "grid grid-cols-2 gap-3" : "grid gap-3 sm:grid-cols-3"}>
+            {!locked && (
+              <Field label="Niveau">
+                <Input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={form.level}
+                  disabled={locked}
+                  onChange={(e) => update({ level: Number(e.target.value) })}
+                />
+                <FieldError message={errors.level} />
+              </Field>
+            )}
             <Field label="Rôle principal">
               <Select
                 className="w-full"
                 value={form.main_role}
                 required
                 disabled={!playerClass}
-                onChange={(e) => update({ main_role: e.target.value as GameRole })}
+                onChange={(e) =>
+                  update({
+                    main_role: e.target.value as GameRole,
+                    off_role: e.target.value === form.off_role ? "" : form.off_role,
+                  })
+                }
               >
                 <option value="">—</option>
                 {GAME_ROLES.filter((r) => allowedRoles.includes(r)).map((r) => (
@@ -302,23 +308,25 @@ function CharacterForm({
               <FieldError message={errors.off_role} />
             </Field>
           </div>
-          <Field label="Spécialisation">
-            <Select
-              className="w-full"
-              value={form.specialization}
-              disabled={locked || !playerClass}
-              onChange={(e) => update({ specialization: e.target.value })}
-            >
-              <option value="">Pas encore choisie</option>
-              {playerClass?.specializations.map((s) => (
-                <option key={s.slug} value={s.slug}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-            <FieldError message={errors.specialization} />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
+          {!locked && (
+            <Field label="Spécialisation">
+              <Select
+                className="w-full"
+                value={form.specialization}
+                disabled={locked || !playerClass}
+                onChange={(e) => update({ specialization: e.target.value })}
+              >
+                <option value="">Pas encore choisie</option>
+                {playerClass?.specializations.map((s) => (
+                  <option key={s.slug} value={s.slug}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+              <FieldError message={errors.specialization} />
+            </Field>
+          )}
+          <label className="choices">
             <input
               type="checkbox"
               checked={form.is_main}
@@ -337,105 +345,123 @@ function CharacterForm({
             />
           </Field>
         </Card>
-
-        <Card className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg">Métiers</h2>
-            <span className="text-xs text-muted">
-              {locked ? "lus en jeu" : `${primaryCount}/2 principaux`}
-            </span>
-          </div>
-          <fieldset disabled={locked} className="contents">
-            {form.professions.map((row, index) => {
-              const profession = professions.find((p) => p.slug === row.profession);
-              return (
-                <div
-                  key={index}
-                  className="grid grid-cols-[1fr_80px_auto] items-end gap-2 sm:grid-cols-[1fr_80px_1fr_auto]"
-                >
-                  <Field label="Métier">
-                    <Select
-                      className="w-full"
-                      value={row.profession}
-                      onChange={(e) =>
-                        setProfession(index, { profession: e.target.value, specialization: "" })
-                      }
-                    >
-                      {professions.map((p) => {
-                        const taken = form.professions.some((x, i) => i !== index && x.profession === p.slug);
-                        const primaryFull =
-                          p.kind === "primary" && profession?.kind !== "primary" && primaryCount >= 2;
-                        return (
-                          <option key={p.slug} value={p.slug} disabled={taken || primaryFull}>
-                            {p.name}
-                            {p.kind === "secondary" && " (secondaire)"}
-                          </option>
-                        );
-                      })}
-                    </Select>
-                  </Field>
-                  <Field label="Niveau">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={300}
-                      value={row.skill}
-                      onChange={(e) => setProfession(index, { skill: Number(e.target.value) })}
-                    />
-                  </Field>
-                  <div className="order-last col-span-full sm:order-none sm:col-auto">
-                    <Field label="Spécialisation">
+        {locked ? (
+          <Card className="space-y-4">
+            <div className="eyebrow">Depuis le jeu</div>
+            <h2 className="sheet-title">
+              {initial.name} · {playerClass?.name} · {initial.level}
+            </h2>
+            <p>
+              {initial.professions
+                .map((p) => professions.find((j) => j.slug === p.profession)?.name)
+                .join(" · ")}
+            </p>
+            <p className="text-muted">
+              Le niveau, la classe et les métiers sont actualisés à chaque envoi de l’addon.
+            </p>
+            <Link to="/profil">Vérifier mon dernier envoi →</Link>
+          </Card>
+        ) : (
+          <Card className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg">Métiers</h2>
+              <span className="text-xs text-muted">
+                {locked ? "lus en jeu" : `${primaryCount}/2 principaux`}
+              </span>
+            </div>
+            <fieldset disabled={locked} className="contents">
+              {form.professions.map((row, index) => {
+                const profession = professions.find((p) => p.slug === row.profession);
+                return (
+                  <div
+                    key={index}
+                    className="grid grid-cols-[1fr_80px_auto] items-end gap-2 sm:grid-cols-[1fr_80px_1fr_auto]"
+                  >
+                    <Field label="Métier">
                       <Select
                         className="w-full"
-                        value={row.specialization}
-                        disabled={!profession?.specializations.length}
-                        onChange={(e) => setProfession(index, { specialization: e.target.value })}
+                        value={row.profession}
+                        onChange={(e) =>
+                          setProfession(index, { profession: e.target.value, specialization: "" })
+                        }
                       >
-                        <option value="">—</option>
-                        {profession?.specializations.map((s) => (
-                          <option key={s.slug} value={s.slug}>
-                            {s.name}
-                          </option>
-                        ))}
+                        {professions.map((p) => {
+                          const taken = form.professions.some(
+                            (x, i) => i !== index && x.profession === p.slug,
+                          );
+                          const primaryFull =
+                            p.kind === "primary" && profession?.kind !== "primary" && primaryCount >= 2;
+                          return (
+                            <option key={p.slug} value={p.slug} disabled={taken || primaryFull}>
+                              {p.name}
+                              {p.kind === "secondary" && " (secondaire)"}
+                            </option>
+                          );
+                        })}
                       </Select>
                     </Field>
+                    <Field label="Niveau">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={300}
+                        value={row.skill}
+                        onChange={(e) => setProfession(index, { skill: Number(e.target.value) })}
+                      />
+                    </Field>
+                    <div className="order-last col-span-full sm:order-none sm:col-auto">
+                      <Field label="Spécialisation">
+                        <Select
+                          className="w-full"
+                          value={row.specialization}
+                          disabled={!profession?.specializations.length}
+                          onChange={(e) => setProfession(index, { specialization: e.target.value })}
+                        >
+                          <option value="">—</option>
+                          {profession?.specializations.map((s) => (
+                            <option key={s.slug} value={s.slug}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label="Retirer ce métier"
+                      onClick={() => update({ professions: form.professions.filter((_, i) => i !== index) })}
+                    >
+                      ✕
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-label="Retirer ce métier"
-                    onClick={() => update({ professions: form.professions.filter((_, i) => i !== index) })}
-                  >
-                    ✕
-                  </Button>
-                </div>
-              );
-            })}
-            <FieldError message={errors.professions} />
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={form.professions.length >= professions.length}
-              onClick={() => {
-                const next = professions.find(
-                  (p) =>
-                    !form.professions.some((x) => x.profession === p.slug) &&
-                    (p.kind === "secondary" || primaryCount < 2),
                 );
-                if (next)
-                  update({
-                    professions: [
-                      ...form.professions,
-                      { profession: next.slug, skill: 1, specialization: "" },
-                    ],
-                  });
-              }}
-            >
-              + Ajouter un métier
-            </Button>
-          </fieldset>
-        </Card>
-
+              })}
+              <FieldError message={errors.professions} />
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={form.professions.length >= professions.length}
+                onClick={() => {
+                  const next = professions.find(
+                    (p) =>
+                      !form.professions.some((x) => x.profession === p.slug) &&
+                      (p.kind === "secondary" || primaryCount < 2),
+                  );
+                  if (next)
+                    update({
+                      professions: [
+                        ...form.professions,
+                        { profession: next.slug, skill: 1, specialization: "" },
+                      ],
+                    });
+                }}
+              >
+                + Ajouter un métier
+              </Button>
+            </fieldset>
+          </Card>
+        )}{" "}
         <div className="flex items-center gap-3 lg:col-span-2">
           <Button type="submit" disabled={save.isPending}>
             {characterId === undefined ? "Créer le personnage" : "Enregistrer"}

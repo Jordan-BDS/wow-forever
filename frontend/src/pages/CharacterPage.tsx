@@ -65,6 +65,12 @@ export function CharacterPage() {
 
   return (
     <>
+      <Link
+        className="inline-flex mb-3 text-sm"
+        to={me.id === character.owner.id ? "/personnages" : "/roster"}
+      >
+        ← {me.id === character.owner.id ? "Mes personnages" : "Roster"}
+      </Link>
       <PageTitle
         actions={
           canEdit && (
@@ -75,7 +81,7 @@ export function CharacterPage() {
                 </Button>
               )}
               <Link to={`/personnages/${id}/modifier`} className="action action-ghost">
-                Modifier
+                {character.source === "addon" && !canEditSheet ? "Modifier mes rôles" : "Modifier"}
               </Link>
               <Button
                 variant="danger"
@@ -90,85 +96,71 @@ export function CharacterPage() {
           )
         }
       >
-        <Portrait slug={character.player_class} className="mr-3 inline-block size-12 align-middle" />
-        <ClassName playerClass={playerClass}>{character.full_name || character.name}</ClassName>
-        {character.is_main && <span className="ml-2 text-sm text-muted">main</span>}
-        <span className="ml-3 inline-flex items-center gap-2 align-middle">
-          <SyncBadge character={character} />
-          <RolesToConfirmBadge character={character} />
+        <span className="flex items-center gap-3">
+          <Portrait slug={character.player_class} className="size-12 shrink-0" />
+          <span className="min-w-0">
+            <ClassName playerClass={playerClass}>{character.name}</ClassName>
+            {character.surname && (
+              <span className="ml-2 inline-block text-lg text-muted">{character.surname}</span>
+            )}
+            <span className="choices font-sans text-sm mt-1">
+              {character.is_main && <span>Principal</span>}
+              <SyncBadge character={character} />
+              <RolesToConfirmBadge character={character} />
+            </span>
+          </span>
         </span>
       </PageTitle>
       {(setMain.error || remove.error) && (
         <p className="mb-4 text-sm text-danger">{errorMessage(setMain.error ?? remove.error)}</p>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <h2 className="font-display text-lg">Personnage</h2>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-            <dt className="text-muted">Joueur</dt>
-            <dd>
-              <Link to={`/membres/${character.owner.id}`}>{character.owner.display_name}</Link>
-            </dd>
-            <dt className="text-muted">Classe</dt>
-            <dd>
-              <ClassName playerClass={playerClass}>{playerClass?.name}</ClassName>
-            </dd>
-            <dt className="text-muted">Race</dt>
-            <dd>{race?.name}</dd>
-            <dt className="text-muted">Niveau</dt>
-            <dd>
-              <LevelBadge level={character.level ?? 1} />
-            </dd>
-            <dt className="text-muted">Rôles</dt>
-            <dd>
+      <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <Card className="space-y-3">
+          <div className="between">
+            <h2 className="sheet-title">
+              {playerClass?.name} · <LevelBadge level={character.level ?? 1} />
+            </h2>
+            <div className="choices">
               <GameRoleTag role={character.main_role} />
-              {character.off_role && (
-                <>
-                  <span className="text-muted"> / </span>
-                  <GameRoleTag role={character.off_role as GameRole} muted />
-                </>
-              )}
-            </dd>
-            <dt className="text-muted">Spécialisation</dt>
-            <dd>
-              {specName(gamedata.data, character.specialization) || (
-                <em className="text-muted">non choisie</em>
-              )}
-            </dd>
-            {character.note && (
-              <>
-                <dt className="text-muted">Note</dt>
-                <dd className="whitespace-pre-wrap">{character.note}</dd>
-              </>
+              {character.off_role && <GameRoleTag role={character.off_role as GameRole} muted />}
+            </div>
+          </div>
+          <p className="text-sm text-muted">
+            {race?.name} · {specName(gamedata.data, character.specialization) || "Spécialisation à préciser"}{" "}
+            · <Link to={"/membres/" + character.owner.id}>{character.owner.display_name}</Link>
+          </p>
+          {character.note && <p className="whitespace-pre-wrap text-sm">{character.note}</p>}
+          <section className="border-t border-border pt-3">
+            <h2 className="eyebrow">Métiers</h2>
+            {character.professions?.length ? (
+              <ul className="mt-3 space-y-2 text-sm">
+                {character.professions.map((p) => {
+                  const profession = professions.find((x) => x.slug === p.profession);
+                  const spec = profession?.specializations.find((s) => s.slug === p.specialization);
+                  return (
+                    <li key={p.profession} className="flex items-center justify-between gap-2">
+                      <Link
+                        to={
+                          "/recettes?metier=" + encodeURIComponent(p.profession) + "&artisan=" + character.id
+                        }
+                      >
+                        {profession?.name ?? p.profession}
+                        {spec && <span className="text-muted"> · {spec.name}</span>}
+                      </Link>
+                      <span className="font-mono text-muted">{p.skill}/300</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="mt-3 text-sm text-muted">Aucun métier renseigné.</p>
             )}
-          </dl>
+          </section>
         </Card>
-        <Card>
-          <h2 className="font-display text-lg">Métiers</h2>
-          {character.professions?.length ? (
-            <ul className="mt-3 space-y-2 text-sm">
-              {character.professions.map((p) => {
-                const profession = professions.find((x) => x.slug === p.profession);
-                const spec = profession?.specializations.find((s) => s.slug === p.specialization);
-                return (
-                  <li key={p.profession} className="flex items-center justify-between">
-                    <span>
-                      {profession?.name ?? p.profession}
-                      {spec && <span className="text-muted"> · {spec.name}</span>}
-                    </span>
-                    <span className="font-mono text-muted">{p.skill}/300</span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="mt-3 text-sm text-muted">Aucun métier renseigné.</p>
-          )}
-        </Card>
-        <div className="md:col-span-2">
+        <div className="min-w-0">
           <div className="mb-4 flex flex-wrap gap-1.5">
-            {(["equipment", "talents", "recipes", "progress"] as const).map((tab) => (
+            {(["equipment", "progress", "talents", "recipes"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -177,7 +169,7 @@ export function CharacterPage() {
                 aria-pressed={activeTab === tab}
               >
                 {tab === "equipment"
-                  ? "Équipement et stats"
+                  ? "Équipement"
                   : tab === "talents"
                     ? "Talents"
                     : tab === "recipes"
@@ -189,6 +181,8 @@ export function CharacterPage() {
           {activeTab === "equipment" ? (
             sets.isPending ? (
               <Spinner />
+            ) : sets.isError ? (
+              <Card role="alert">Équipement indisponible.</Card>
             ) : (
               <EquipmentPanel character={character} sets={sets.data ?? []} canEdit={canEditSheet} />
             )

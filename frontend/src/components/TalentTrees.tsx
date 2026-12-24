@@ -1,5 +1,7 @@
 import clsx from "clsx";
-import { Card } from "@/components/ui";
+import { useState } from "react";
+import { POINTS_PER_TIER, sortedTalents } from "@/lib/talents";
+import { Card, Button, Pill } from "@/components/ui";
 import { WowheadLink } from "@/components/wowhead";
 import {
   COLUMNS,
@@ -42,15 +44,84 @@ export function TalentTrees({ trees, build, acquired, readOnly, onAdd, onRemove 
   );
 }
 
+export function TalentCalculator(props: Props) {
+  const { trees, build, onAdd, onRemove } = props;
+  const [branch, setBranch] = useState<number>();
+  const [id, setId] = useState<number>();
+  const tree = trees.find((t) => t.id === branch) ?? trees[0];
+  if (!tree) return null;
+  const talent = tree.talents.find((t) => t.id === id) ?? sortedTalents(tree)[0];
+  const points = talent ? (build[talent.id] ?? 0) : 0;
+  const prereq = tree.talents.find((t) => t.id === talent?.prerequisite);
+  return (
+    <>
+      <div className="choices mb-4">
+        {trees.map((t) => (
+          <Pill
+            key={t.id}
+            active={tree.id === t.id}
+            onClick={() => {
+              setBranch(t.id);
+              setId(undefined);
+            }}
+          >
+            {t.name} · {pointsInTree(t, build)}
+          </Pill>
+        ))}
+      </div>
+      {talent ? (
+        <div className="review-split">
+          <TreeCard {...props} tree={tree} selected={talent.id} onSelect={setId} />
+          <Card className="review-detail space-y-3" aria-live="polite">
+            <div className="eyebrow">
+              Rang {points} / {talent.max_rank}
+            </div>
+            <h2>{talent.name}</h2>
+            <div className="choices">
+              <Button
+                variant="ghost"
+                disabled={!canRemove(tree, talent, build)}
+                onClick={() => onRemove(talent)}
+              >
+                − Retirer un point
+              </Button>
+              <Button disabled={!canAdd(trees, tree, talent, build)} onClick={() => onAdd(talent)}>
+                + Ajouter un point
+              </Button>
+            </div>
+            {!tierUnlocked(tree, build, talent.row) && (
+              <p>{talent.row * POINTS_PER_TIER} points requis dans les rangées précédentes.</p>
+            )}
+            {prereq && (
+              <p>
+                Prérequis · {prereq.name} au rang {talent.prerequisite_rank || prereq.max_rank}
+              </p>
+            )}
+            {talent.rank_spells.length > 0 && (
+              <WowheadLink kind="spell" id={talent.rank_spells[Math.max(0, points - 1)]}>
+                Description sur Wowhead ↗
+              </WowheadLink>
+            )}
+          </Card>
+        </div>
+      ) : (
+        <Card>Aucun talent dans cette branche.</Card>
+      )}
+    </>
+  );
+}
+
 function TreeCard({
   tree,
+  selected,
+  onSelect,
   trees,
   build,
   acquired,
   readOnly,
   onAdd,
   onRemove,
-}: Props & { tree: TalentTreeData }) {
+}: Props & { tree: TalentTreeData; selected?: number; onSelect?: (id: number) => void }) {
   const rows = Math.max(...tree.talents.map((t) => t.row)) + 1;
   const grid: (TalentData | undefined)[][] = Array.from({ length: rows }, () =>
     Array(COLUMNS).fill(undefined),
@@ -73,6 +144,8 @@ function TreeCard({
                   <TalentCell
                     key={talent.id}
                     talent={talent}
+                    selected={selected === talent.id}
+                    onSelect={onSelect}
                     points={build[talent.id] ?? 0}
                     acquiredPoints={acquired ? (acquired[talent.id] ?? 0) : (build[talent.id] ?? 0)}
                     addable={!readOnly && canAdd(trees, tree, talent, build)}
@@ -94,6 +167,8 @@ function TreeCard({
 
 function TalentCell({
   talent,
+  selected,
+  onSelect,
   points,
   acquiredPoints,
   addable,
@@ -102,6 +177,8 @@ function TalentCell({
   onRemove,
 }: {
   talent: TalentData;
+  selected: boolean;
+  onSelect?: (id: number) => void;
   points: number;
   acquiredPoints: number;
   addable: boolean;
@@ -115,7 +192,7 @@ function TalentCell({
   const projected = points > acquiredPoints;
   return (
     <div className="relative flex flex-col items-center gap-0.5">
-      {removable && (
+      {!onSelect && removable && (
         <button
           type="button"
           aria-label={`Retirer un point de ${talent.name}`}
@@ -128,9 +205,11 @@ function TalentCell({
       <button
         type="button"
         aria-label={`${talent.name} ${points}/${talent.max_rank}`}
-        disabled={!addable && !removable}
-        onClick={() => addable && onAdd()}
+        aria-pressed={onSelect ? selected : undefined}
+        disabled={!onSelect && !addable && !removable}
+        onClick={() => (onSelect ? onSelect(talent.id) : addable && onAdd())}
         onContextMenu={(e) => {
+          if (onSelect) return;
           e.preventDefault();
           if (removable) onRemove();
         }}
@@ -145,7 +224,8 @@ function TalentCell({
                 : addable
                   ? "border-border hover:border-text"
                   : "border-border/50",
-          !addable && !removable && "cursor-default",
+          selected && "ring-2 ring-gold ring-offset-2 ring-offset-bg",
+          !onSelect && !addable && !removable && "cursor-default",
         )}
       >
         <img

@@ -3439,6 +3439,14 @@
                 "parameters": [
                     {
                         "in": "query",
+                        "name": "artisan",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Personnage actif connaissant la recette"
+                    },
+                    {
+                        "in": "query",
                         "name": "coverage",
                         "schema": {
                             "type": "string",
@@ -3503,6 +3511,35 @@
                                     "type": "array",
                                     "items": {
                                         "$ref": "#/components/schemas/Recipe"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/recipes/coverage/": {
+            "get": {
+                "operationId": "recipes_coverage_list",
+                "description": "Couverture par métier, sans télécharger les recettes ni les listes de crafteurs.",
+                "tags": [
+                    "recipes"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Coverage"
                                     }
                                 }
                             }
@@ -4766,7 +4803,7 @@
         "/api/sync/rankings/": {
             "get": {
                 "operationId": "sync_rankings_retrieve",
-                "description": "Classements de guilde pour une période (week, month, season, all), par joueur ou par personnage.",
+                "description": "Classements par joueur ou par personnage. La période awards correspond aux Roxors affichés.",
                 "parameters": [
                     {
                         "in": "query",
@@ -4782,7 +4819,7 @@
                         "schema": {
                             "type": "string"
                         },
-                        "description": "week (défaut), month, season, all"
+                        "description": "week (défaut), awards, month, season, all"
                     }
                 ],
                 "tags": [
@@ -5562,6 +5599,43 @@
                     "name",
                     "remaining",
                     "supplied"
+                ]
+            },
+            "Coverage": {
+                "type": "object",
+                "properties": {
+                    "profession": {
+                        "type": "string"
+                    },
+                    "total": {
+                        "type": "integer"
+                    },
+                    "known": {
+                        "type": "integer"
+                    },
+                    "complete": {
+                        "type": "boolean"
+                    },
+                    "by_character": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer"
+                        }
+                    },
+                    "preview": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/RecipePreview"
+                        }
+                    }
+                },
+                "required": [
+                    "by_character",
+                    "complete",
+                    "known",
+                    "preview",
+                    "profession",
+                    "total"
                 ]
             },
             "CraftRequest": {
@@ -8506,6 +8580,25 @@
                     "source"
                 ]
             },
+            "RecipePreview": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "artisans": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "artisans",
+                    "id",
+                    "name"
+                ]
+            },
             "RecipeRequest": {
                 "type": "object",
                 "properties": {
@@ -9312,6 +9405,10 @@
                 "type": "object",
                 "description": "Juste la carte d'accueil, sans publier la liste des inscrits.",
                 "properties": {
+                    "pending_count": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
                     "id": {
                         "type": "integer",
                         "readOnly": true
@@ -9423,6 +9520,7 @@
                     "need_heals",
                     "need_tanks",
                     "organizer",
+                    "pending_count",
                     "signups_open",
                     "starts_at",
                     "title"

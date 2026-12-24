@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { parisInput, parisISO } from "@/lib/paris";
+import { Link, useSearchParams } from "react-router";
 import type { GuildEvent } from "@/api/client";
 import { useEvents } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
@@ -12,30 +13,17 @@ import { WEEKDAYS_SHORT } from "@/lib/game";
 type View = "list" | "month";
 
 export function AgendaPage() {
-  const [view, setView] = useState<View>("list");
-  const [mineOnly, setMineOnly] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const view: View = params.get("vue") === "mois" ? "month" : "list";
+  const mineOnly = params.get("filtre") === "moi";
+  const pending = params.get("filtre") === "attente";
 
   return (
     <>
       <PageTitle
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex gap-1.5">
-              {(["list", "month"] as View[]).map((v) => (
-                <Pill key={v} active={view === v} onClick={() => setView(v)}>
-                  {v === "month" ? "Mois" : "Liste"}
-                </Pill>
-              ))}
-            </div>
-            <label className="flex min-h-11 items-center gap-1.5 text-sm text-muted">
-              <input
-                type="checkbox"
-                checked={mineOnly}
-                onChange={(e) => setMineOnly(e.target.checked)}
-                className="size-4 accent-gold"
-              />
-              Mes événements
-            </label>
+            <Link to="/disponibilites">Disponibilités</Link>
             <Link to="/agenda/nouveau" className="action action-primary">
               Nouvel événement
             </Link>
@@ -44,7 +32,33 @@ export function AgendaPage() {
       >
         Agenda
       </PageTitle>
-      {view === "month" ? <MonthView mineOnly={mineOnly} /> : <ListView mineOnly={mineOnly} />}
+      <div className="choices mb-4">
+        <Pill active={view === "list" && !pending && !mineOnly} onClick={() => setParams({})}>
+          Liste
+        </Pill>
+        <Pill active={view === "month"} onClick={() => setParams({ vue: "mois" })}>
+          Mois
+        </Pill>
+        <Pill active={pending} onClick={() => setParams({ filtre: "attente" })}>
+          À confirmer
+        </Pill>
+        <Pill
+          active={mineOnly}
+          onClick={() => {
+            const p = new URLSearchParams(params);
+            if (mineOnly) p.delete("filtre");
+            else p.set("filtre", "moi");
+            setParams(p);
+          }}
+        >
+          Mes événements
+        </Pill>
+      </div>
+      {view === "month" ? (
+        <MonthView mineOnly={mineOnly} />
+      ) : (
+        <ListView mineOnly={mineOnly} pending={pending} />
+      )}
     </>
   );
 }
@@ -54,7 +68,7 @@ function useMineFilter(mineOnly: boolean) {
   return (event: GuildEvent) => !mineOnly || event.organizer.id === me.id || event.my_signup !== null;
 }
 
-function ListView({ mineOnly }: { mineOnly: boolean }) {
+function ListView({ mineOnly, pending }: { mineOnly: boolean; pending: boolean }) {
   const events = useEvents();
   const keep = useMineFilter(mineOnly);
   if (events.isPending) return <Spinner />;
@@ -64,12 +78,18 @@ function ListView({ mineOnly }: { mineOnly: boolean }) {
         Impossible de charger l’agenda.
       </p>
     );
-  const list = (events.data ?? []).filter(keep);
+  const list = (events.data ?? []).filter(keep).filter((e) => !pending || (e.signups_open && !e.my_signup));
   return (
     <div className="collection">
       {list.length === 0 && (
         <p className="p-4 text-sm text-muted">
-          Rien de prévu. <Link to="/agenda/nouveau">Propose une sortie</Link> !
+          {pending ? (
+            "Tout est à jour. Aucune réponse en attente."
+          ) : (
+            <>
+              Rien de prévu. <Link to="/agenda/nouveau">Propose une sortie</Link> !
+            </>
+          )}
         </p>
       )}
       {list.map((event) => (
@@ -80,27 +100,40 @@ function ListView({ mineOnly }: { mineOnly: boolean }) {
 }
 
 function MonthView({ mineOnly }: { mineOnly: boolean }) {
-  const [cursor, setCursor] = useState(() => {
-    const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() };
-  });
+  const [params, setParams] = useSearchParams();
+  const raw = params.get("mois") ?? "";
+  const [todayKey] = useState(() => parisInput(new Date()).slice(0, 10));
+  const cursor = useMemo(() => {
+    const date = /^20\d\d-(0[1-9]|1[0-2])$/.test(raw) ? raw : todayKey;
+    return { year: +date.slice(0, 4), month: +date.slice(5, 7) - 1 };
+  }, [raw, todayKey]);
+  const selected = params.get("jour") ?? "";
+  function chooseDay(day: string, month?: string) {
+    const p = new URLSearchParams(params);
+    if (day) p.set("jour", day);
+    else p.delete("jour");
+    if (month) p.set("mois", month);
+    setParams(p, { replace: true });
+  }
   const weeks = useMemo(() => monthGrid(cursor.year, cursor.month), [cursor]);
   const first = weeks[0][0];
   const afterLast = new Date(weeks.at(-1)!.at(-1)!);
   afterLast.setDate(afterLast.getDate() + 1);
-  const events = useEvents({ from: first.toISOString(), to: afterLast.toISOString() });
+  const events = useEvents({
+    from: parisISO(dateKey(first) + "T00:00")!,
+    to: parisISO(dateKey(afterLast) + "T00:00")!,
+  });
   const keep = useMineFilter(mineOnly);
 
   const byDay = useMemo(() => {
     const map = new Map<string, GuildEvent[]>();
     for (const event of (events.data ?? []).filter(keep)) {
-      const key = dateKey(new Date(event.starts_at));
+      const key = parisInput(event.starts_at).slice(0, 10);
       map.set(key, [...(map.get(key) ?? []), event]);
     }
     return map;
   }, [events.data, keep]);
 
-  const [selected, setSelected] = useState("");
   const list = [...byDay]
     .filter(([key]) =>
       selected
@@ -108,11 +141,9 @@ function MonthView({ mineOnly }: { mineOnly: boolean }) {
         : key.startsWith(dateKey(new Date(cursor.year, cursor.month, 1)).slice(0, 7)),
     )
     .flatMap(([, items]) => items);
-  const [todayKey] = useState(() => dateKey(new Date()));
+
   const shift = (delta: number) => {
-    setSelected("");
-    const d = new Date(cursor.year, cursor.month + delta, 1);
-    setCursor({ year: d.getFullYear(), month: d.getMonth() });
+    chooseDay("", dateKey(new Date(cursor.year, cursor.month + delta, 1)).slice(0, 7));
   };
 
   return (
@@ -151,14 +182,14 @@ function MonthView({ mineOnly }: { mineOnly: boolean }) {
                 <button
                   type="button"
                   aria-pressed={selected === key}
-                  disabled={!dayEvents.length}
+                  disabled={!dayEvents.length && key < todayKey}
                   aria-label={
                     day.toLocaleDateString("fr-FR", { dateStyle: "long" }) +
                     " · " +
                     dayEvents.length +
                     " sortie(s)"
                   }
-                  onClick={() => setSelected(selected === key ? "" : key)}
+                  onClick={() => chooseDay(selected === key ? "" : key)}
                   className={clsx(
                     "block w-full min-h-11 rounded-sm sm:min-h-7",
                     dayEvents.length && "bg-gold/15 text-gold font-semibold",
@@ -173,6 +204,7 @@ function MonthView({ mineOnly }: { mineOnly: boolean }) {
                     <Link
                       key={event.id}
                       to={`/agenda/${event.id}`}
+                      state={{ agenda: params.toString() }}
                       title={`${formatTime(event.starts_at)} ${event.title}`}
                       className={clsx(
                         "block h-1.5 rounded hover:opacity-90 sm:h-auto sm:truncate sm:px-1 sm:py-0.5",
@@ -201,9 +233,19 @@ function MonthView({ mineOnly }: { mineOnly: boolean }) {
         )}
       </Card>
       {selected && (
-        <button className="justify-self-start text-sm text-gold" onClick={() => setSelected("")}>
-          Afficher tout le mois
-        </button>
+        <div className="between">
+          {selected >= todayKey && (
+            <Link to={"/agenda/nouveau?debut=" + selected + "T20:30"}>
+              Organiser le {selected.split("-").reverse().join("/")} →
+            </Link>
+          )}
+          <button className="text-gold" onClick={() => chooseDay("")}>
+            Afficher tout le mois
+          </button>
+        </div>
+      )}
+      {selected && !list.length && events.isSuccess && (
+        <p className="text-muted">Aucune sortie à cette date.</p>
       )}
       {list.length > 0 && (
         <div className="collection">

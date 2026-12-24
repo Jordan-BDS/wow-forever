@@ -947,6 +947,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipes/coverage/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Couverture par métier, sans télécharger les recettes ni les listes de crafteurs. */
+        get: operations["recipes_coverage_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/signups/{id}/": {
         parameters: {
             query?: never;
@@ -1384,7 +1401,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Classements de guilde pour une période (week, month, season, all), par joueur ou par personnage. */
+        /** @description Classements par joueur ou par personnage. La période awards correspond aux Roxors affichés. */
         get: operations["sync_rankings_retrieve"];
         put?: never;
         post?: never;
@@ -1672,6 +1689,16 @@ export interface components {
             count: number;
             supplied: number | null;
             remaining: number | null;
+        };
+        Coverage: {
+            profession: string;
+            total: number;
+            known: number;
+            complete: boolean;
+            by_character: {
+                [key: string]: number;
+            };
+            preview: components["schemas"]["RecipePreview"][];
         };
         CraftRequest: {
             readonly id: number;
@@ -2760,6 +2787,11 @@ export interface components {
              */
             is_forever?: boolean;
         };
+        RecipePreview: {
+            id: number;
+            name: string;
+            artisans: number;
+        };
         RecipeRequest: {
             /**
              * Format: int64
@@ -3023,6 +3055,7 @@ export interface components {
         };
         /** @description Juste la carte d'accueil, sans publier la liste des inscrits. */
         UpcomingEvent: {
+            readonly pending_count: number;
             readonly id: number;
             /** Titre */
             readonly title: string;
@@ -4984,6 +5017,8 @@ export interface operations {
     recipes_list: {
         parameters: {
             query?: {
+                /** @description Personnage actif connaissant la recette */
+                artisan?: number;
                 coverage?: "missing" | "unknown";
                 /** @description Seulement les recettes connues par au moins un perso. */
                 known?: boolean;
@@ -5006,6 +5041,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recipe"][];
+                };
+            };
+        };
+    };
+    recipes_coverage_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Coverage"][];
                 };
             };
         };
@@ -5821,7 +5875,7 @@ export interface operations {
             query?: {
                 /** @description player (défaut) ou character */
                 by?: string;
-                /** @description week (défaut), month, season, all */
+                /** @description week (défaut), awards, month, season, all */
                 period?: string;
             };
             header?: never;

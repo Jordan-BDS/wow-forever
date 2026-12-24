@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useClassTalents, useGameData } from "@/api/hooks";
 import { ClassName } from "@/components/game";
-import { TalentTrees } from "@/components/TalentTrees";
+import { useCurrentUser } from "@/auth/useCurrentUser";
+import { TalentCalculator } from "@/components/TalentTrees";
 import { Button, Card, PageTitle, Select, Spinner } from "@/components/ui";
 import { findClass } from "@/lib/game";
 import {
@@ -18,6 +19,7 @@ import { useWowheadTooltips } from "@/lib/wowhead";
 
 /** Calculateur vierge, sans personnage : le build vit dans l'URL (`?c=classe&t=code`). */
 export function TalentsPage() {
+  const me = useCurrentUser();
   const gamedata = useGameData();
   const [params, setParams] = useSearchParams();
   const classSlug = params.get("c") ?? "warrior";
@@ -98,20 +100,19 @@ export function TalentsPage() {
         points
         {dominant && ` · ${dominant.name}`}
         {trees.map((t) => ` · ${t.name} ${pointsInTree(t, build)}`)}
-        <span className="block text-xs">
-          Clic gauche : + 1 point. Clic droit (ou le petit − sur mobile) : − 1 point. Survole un talent pour
-          sa description Wowhead.
-        </span>
+        <span className="block text-xs">Choisis une branche, puis un talent pour ajuster son rang.</span>
       </p>
 
       {talents.isPending ? (
         <Spinner />
       ) : trees.length === 0 ? (
         <Card className="text-sm text-muted">
-          Pas de talents importés pour cette classe. Lance `import_gamedata` côté serveur.
+          Talents indisponibles pour cette classe.{" "}
+          {me.site_role === "gm" && "Vérifie l’import avec import_gamedata côté serveur."}
         </Card>
       ) : (
-        <TalentTrees
+        <TalentCalculator
+          key={classSlug}
           trees={trees}
           build={build}
           onAdd={(t) => update({ ...build, [t.id]: (build[t.id] ?? 0) + 1 })}

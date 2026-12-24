@@ -1,8 +1,9 @@
+import { Portrait } from "@/components/Portrait";
 import { WeekWidget } from "@/components/WeekWidget";
 import clsx from "clsx";
 import { useState } from "react";
-import { Link } from "react-router";
-import { useGameData } from "@/api/hooks";
+import { Link, useSearchParams } from "react-router";
+import { useGameData, useMembers } from "@/api/hooks";
 import {
   formatValue,
   rankDelta,
@@ -15,17 +16,17 @@ import {
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import { CharacterName, ClassName } from "@/components/game";
 import { TitleCards } from "@/components/TitleBadges";
-import { Card, PageTitle, Pill, PageSkeleton } from "@/components/ui";
+import { Card, PageTitle, Pill, PageSkeleton, Field, Select } from "@/components/ui";
 import { findClass, formatDateTime, weekSpan } from "@/lib/game";
 
 const PERIODS: { key: RankingPeriod; label: string }[] = [
-  { key: "week", label: "Semaine" },
+  { key: "week", label: "Semaine en cours" },
+  { key: "awards", label: "Semaine des Roxors" },
   { key: "month", label: "Mois" },
   { key: "season", label: "Saison" },
   { key: "all", label: "Total" },
 ];
-const GROUPS: { key: RankingCategory["group"] | "all"; label: string }[] = [
-  { key: "all", label: "Tout" },
+const GROUPS: { key: RankingCategory["group"]; label: string }[] = [
   { key: "pve", label: "PvE" },
   { key: "pvp", label: "PvP" },
   { key: "gathering", label: "Récolte" },
@@ -44,9 +45,16 @@ function shortDate(iso: string | null): string {
 }
 
 export function RankingsPage() {
-  const [period, setPeriod] = useState<RankingPeriod>("week");
-  const [by, setBy] = useState<RankingBy>("player");
-  const [group, setGroup] = useState<(typeof GROUPS)[number]["key"]>("all");
+  const [params, setParams] = useSearchParams();
+  const period = PERIODS.find((p) => p.key === params.get("periode"))?.key ?? "week";
+  const by: RankingBy = params.get("par") === "character" ? "character" : "player";
+  const set = (k: string, value: string) => {
+    const p = new URLSearchParams(params);
+    p.set(k, value);
+    setParams(p, { replace: true, preventScrollReset: true });
+  };
+  const [around, setAround] = useState(false);
+  const [showWeek, setShowWeek] = useState(false);
   const rankings = useRankings(period, by);
   const me = useCurrentUser();
 
@@ -54,81 +62,171 @@ export function RankingsPage() {
   if (rankings.isError || !rankings.data)
     return <p className="text-sm text-danger">Impossible de charger les classements.</p>;
   const data = rankings.data;
-  const visible = data.categories.filter((c) => (group === "all" ? c.group !== "optin" : c.group === group));
+  const visible = data.categories.filter((c) => c.group !== "optin");
+  const active = visible.find((c) => c.key === params.get("categorie")) ?? visible[0];
+  const all = active?.all_entries ?? [];
+  const index = all.findIndex((e) => e.user_id === me.id);
+  const self = all[index];
+  const best = active?.entries.find((e) => e.user.id === me.id)?.character;
+  const ahead = all
+    .slice(0, index)
+    .reverse()
+    .find((e) => e.rank < self?.rank);
   const periodLabel = data.start
     ? `du ${shortDate(data.start)} au ${shortDate(data.end)}`
     : `depuis le début`;
 
   return (
     <>
-      <PageTitle>Classements de la guilde</PageTitle>
-
-      {data.titles.length > 0 && <TitlesRow titles={data.titles} />}
-
-      <details className="mb-6">
-        <summary className="mb-3 text-gold">Course aux titres de cette semaine</summary>
-        <WeekWidget />
-      </details>
-      <h2 className="font-display text-lg">Classements</h2>
-      <p className="mb-4 text-sm text-muted">
-        {periodLabel} · {data.players} joueur{data.players > 1 ? "s" : ""}, {data.characters} personnage
-        {data.characters > 1 ? "s" : ""} synchronisés
+      <PageTitle
+        actions={
+          <Field label="Période">
+            <Select value={period} onChange={(e) => set("periode", e.target.value)}>
+              {PERIODS.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        }
+      >
+        Classements
+      </PageTitle>
+      <p className="text-sm text-muted mb-4">
+        {periodLabel} · {data.players} joueurs · {data.characters} personnages{" "}
+        {rankings.isFetching ? "· Actualisation…" : ""}
       </p>
-
-      <div className="mb-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="flex flex-wrap gap-1.5">
-          {PERIODS.map((p) => (
-            <Pill key={p.key} active={period === p.key} onClick={() => setPeriod(p.key)}>
-              {p.label}
-            </Pill>
-          ))}
-        </div>
-        <span className="hidden h-6 w-px bg-border sm:block" />
-        <div className="flex gap-1.5">
-          <Pill active={by === "player"} onClick={() => setBy("player")}>
-            Par joueur
-          </Pill>
-          <Pill active={by === "character"} onClick={() => setBy("character")}>
-            Par personnage
-          </Pill>
-        </div>
-        <span className="hidden h-6 w-px bg-border sm:block" />
-        <div className="flex flex-wrap gap-1.5">
-          {GROUPS.map((g) => (
-            <Pill key={g.key} active={group === g.key} onClick={() => setGroup(g.key)}>
-              {g.label}
-            </Pill>
-          ))}
-        </div>
-      </div>
-
-      {data.characters === 0 ? (
-        <Card className="text-sm text-muted">
-          Aucun personnage synchronisé pour l'instant. Les classements se rempliront dès que l'addon enverra
-          ses premières données.
-        </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visible.map((category) => (
-            <RankingCard key={category.key} category={category} by={by} meId={me.id} />
-          ))}
+      {active && (
+        <div className="grid gap-4 items-start mb-5 md:grid-cols-[minmax(15rem,1fr)_minmax(0,1.65fr)]">
+          <Card className="space-y-4 bg-gradient-to-br from-surface-2 to-surface">
+            <Field label="Catégorie">
+              <Select value={active.key} onChange={(e) => set("categorie", e.target.value)}>
+                {GROUPS.map((g) => (
+                  <optgroup key={g.key} label={g.label}>
+                    {visible
+                      .filter((c) => c.group === g.key)
+                      .map((c) => (
+                        <option value={c.key} key={c.key}>
+                          {c.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </Select>
+            </Field>
+            <div className="choices">
+              <Pill active={by === "player"} onClick={() => set("par", "player")}>
+                Par joueur
+              </Pill>
+              <Pill active={by === "character"} onClick={() => set("par", "character")}>
+                Par personnage
+              </Pill>
+            </div>
+            <div aria-live="polite" className="border-t border-border pt-3 space-y-2">
+              <div className="eyebrow">{by === "player" ? "Mon classement" : "Mon meilleur personnage"}</div>
+              {self ? (
+                <>
+                  <p className="font-display text-2xl">
+                    {"#"}
+                    {self.rank} / {active.total}
+                  </p>
+                  <div className="choices">
+                    {best && <Portrait slug={best.player_class} className="size-10" />}
+                    <strong>
+                      {self.name || me.display_name} · {formatValue(active, self.value)}
+                    </strong>
+                  </div>
+                  {ahead && ahead.value > 0 && self.value >= 0 && (
+                    <progress
+                      className="w-full"
+                      aria-label="Progression vers le rang précédent"
+                      value={self.value}
+                      max={ahead.value}
+                    />
+                  )}
+                  <p className="text-muted text-sm">
+                    {ahead
+                      ? formatValue(active, Math.abs(ahead.value - self.value)) +
+                        " d’écart avec " +
+                        (active.entries.find((e) => e.rank === ahead.rank)?.user.display_name ??
+                          "le rang précédent")
+                      : "En tête du classement"}
+                  </p>
+                </>
+              ) : (
+                <p>Tu n’es pas classé sur cette période.</p>
+              )}
+            </div>
+          </Card>
+          <div className="space-y-3 min-w-0">
+            <div className="choices">
+              <Pill active={!around || !self} onClick={() => setAround(false)}>
+                Top 10
+              </Pill>
+              {self && (
+                <Pill active={around} onClick={() => setAround(true)}>
+                  Autour de moi
+                </Pill>
+              )}
+            </div>
+            {around && self ? (
+              <Neighbors category={active} index={index} meId={me.id} />
+            ) : (
+              <RankingCard category={active} by={by} meId={me.id} />
+            )}
+          </div>
         </div>
       )}
+      {data.titles.length > 0 && (
+        <details className="panel my-4">
+          <summary className="text-gold">Les neuf Roxors</summary>
+          <TitlesRow titles={data.titles} />
+        </details>
+      )}
+      <details className="panel my-4" onToggle={(e) => setShowWeek(e.currentTarget.open)}>
+        <summary className="text-gold">Course aux titres de cette semaine</summary>
+        {showWeek && <WeekWidget />}
+      </details>
+      <details className="panel my-4">
+        <summary className="text-gold">Progression, chasse et statistiques de guilde</summary>
+        <GuildProgression data={data} />
 
-      <GuildProgression data={data} />
+        <WantedBoard wanted={data.wanted} periodLabel={periodLabel} />
 
-      <WantedBoard wanted={data.wanted} periodLabel={periodLabel} />
+        <HuntingBoard mobs={data.mobs} meId={me.id} periodLabel={periodLabel} />
 
-      <HuntingBoard mobs={data.mobs} meId={me.id} periodLabel={periodLabel} />
-
-      <div className="mt-6 grid gap-4 md:grid-cols-2">
-        <LevelsCard levels={data.levels} />
-        <TotalsCard totals={data.week_totals} />
-      </div>
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <LevelsCard levels={data.levels} />
+          <TotalsCard totals={data.week_totals} />
+        </div>
+      </details>
     </>
   );
 }
-
+function Neighbors({ category, index, meId }: { category: RankingCategory; index: number; meId: number }) {
+  const members = useMembers();
+  const names = new Map(members.data?.map((m) => [m.id, m.display_name]));
+  return (
+    <section className="collection">
+      <h2 className="review-line sheet-title">{category.label}</h2>
+      {category.all_entries.slice(Math.max(0, index - 2), index + 3).map((entry, i) => (
+        <div key={i} className={clsx("review-line", entry.user_id === meId && "bg-gold/10")}>
+          <span>
+            {"#"}
+            {entry.rank} ·{" "}
+            <Link
+              to={entry.character_id ? "/personnages/" + entry.character_id : "/membres/" + entry.user_id}
+            >
+              {entry.name || names.get(entry.user_id) || "Membre"}
+            </Link>
+          </span>
+          <strong>{formatValue(category, entry.value)}</strong>
+        </div>
+      ))}
+    </section>
+  );
+}
 function TitlesRow({ titles }: { titles: Rankings["titles"] }) {
   return (
     <section className="mb-8">
@@ -236,7 +334,7 @@ function WantedBoard({ wanted, periodLabel }: { wanted: Rankings["wanted"]; peri
 function RankingCard({ category, by, meId }: { category: RankingCategory; by: RankingBy; meId: number }) {
   const gamedata = useGameData();
   const mine = category.all_entries.filter((e) => e.user_id === meId);
-  const shownIds = new Set(category.entries.map((e) => `${e.user.id}-${e.character?.id ?? ""}`));
+
   const myHidden = by === "player" && !category.entries.some((e) => e.user.id === meId) ? mine : [];
   return (
     <Card className={clsx("space-y-2", category.shame && "border-danger/40")}>
@@ -255,7 +353,7 @@ function RankingCard({ category, by, meId }: { category: RankingCategory; by: Ra
               const delta = rankDelta(e);
               const isMe = e.user.id === meId;
               const key = `${e.user.id}-${e.character?.id ?? ""}`;
-              shownIds.add(key);
+
               return (
                 <tr
                   key={key}
@@ -273,25 +371,31 @@ function RankingCard({ category, by, meId }: { category: RankingCategory; by: Ra
                   >
                     {e.rank}
                   </td>
-                  <td className="py-1.5">
-                    <Link
-                      to={`/membres/${e.user.id}`}
-                      className={clsx(isMe && "font-medium text-gold-light")}
-                    >
-                      {isMe ? "Toi" : e.user.display_name}
-                    </Link>
-                    {e.character && (
-                      <span className="text-muted">
-                        {" · "}
-                        <Link to={`/personnages/${e.character.id}`}>
-                          <CharacterName
-                            name={e.character.name}
-                            surname={e.character.surname}
-                            playerClass={findClass(gamedata.data, e.character.player_class)}
-                          />
+                  <td className="py-2 [overflow-wrap:anywhere]">
+                    <div className="flex items-center gap-2">
+                      {e.character && <Portrait className="size-8" slug={e.character.player_class} />}
+                      <div className="min-w-0">
+                        {e.character && (
+                          <Link className="block" to={"/personnages/" + e.character.id}>
+                            <CharacterName
+                              name={e.character.name}
+                              playerClass={findClass(gamedata.data, e.character.player_class)}
+                            />
+                          </Link>
+                        )}
+                        <Link
+                          className={clsx(e.character && "text-xs text-muted", isMe && "text-gold")}
+                          to={"/membres/" + e.user.id}
+                        >
+                          {isMe
+                            ? "Toi"
+                            : e.character && e.character.name === e.user.display_name
+                              ? (findClass(gamedata.data, e.character.player_class)?.name ??
+                                e.user.display_name)
+                              : e.user.display_name}
                         </Link>
-                      </span>
-                    )}
+                      </div>
+                    </div>
                     {e.since && (
                       <span className="ml-1 text-[11px] text-muted">depuis le {shortDate(e.since)}</span>
                     )}

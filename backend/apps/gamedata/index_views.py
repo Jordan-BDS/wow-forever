@@ -1,6 +1,9 @@
 """API de consultation de l'index du jeu : objets (autocomplétion), talents, enchantements, recettes."""
 
-from django.db.models import Q
+from collections import defaultdict
+
+from django.db.models import Count, F, Q, Window
+from django.db.models.functions import RowNumber
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_field
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView, RetrieveAPIView
@@ -264,6 +267,81 @@ class RecipeSerializer(serializers.ModelSerializer):
         return "Formateur" if recipe.acquire_method == 3 else ""
 
 
+class RecipePreviewSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    artisans = serializers.IntegerField()
+
+
+class CoverageSerializer(serializers.Serializer):
+    profession = serializers.CharField()
+    total = serializers.IntegerField()
+    known = serializers.IntegerField()
+    complete = serializers.BooleanField()
+    by_character = serializers.DictField(child=serializers.IntegerField())
+    preview = RecipePreviewSerializer(many=True)
+
+
+class RecipeCoverageView(APIView):
+    """Couverture par métier, sans télécharger les recettes ni les listes de crafteurs."""
+
+    @extend_schema(responses=CoverageSerializer(many=True))
+    def get(self, request):
+        from apps.characters.models import KnownRecipe
+        from apps.crafting.workshop import complete_professions
+
+        complete = complete_professions()
+        counts = defaultdict(dict)
+        known = KnownRecipe.objects.filter(character__owner__is_active=True)
+        for job, character, total in (
+            known.order_by().values_list("recipe__profession_id", "character_id").annotate(total=Count("pk"))
+        ):
+            counts[job][str(character)] = total
+
+        # Deux recettes connues par métier, dans le même ordre que le catalogue.
+        previews = defaultdict(list)
+        preview_ids = (
+            Recipe.objects.filter(pk__in=known.values("recipe_id"))
+            .order_by()
+            .annotate(
+                position=Window(
+                    RowNumber(), partition_by=F("profession_id"), order_by=["min_skill", "name", "id"]
+                ),
+            )
+            .filter(position__lte=2)
+            .values("pk")
+        )
+        for recipe in (
+            Recipe.objects.filter(pk__in=preview_ids, known_by__character__owner__is_active=True)
+            .values("profession_id", "id", "name", "min_skill")
+            .annotate(artisans=Count("known_by"))
+            .order_by("profession_id", "min_skill", "name", "id")
+        ):
+            previews[recipe["profession_id"]].append({k: recipe[k] for k in ("id", "name", "artisans")})
+        rows = (
+            Recipe.objects.order_by()
+            .values("profession_id", "profession__slug")
+            .annotate(
+                total=Count("pk", distinct=True),
+                known=Count("pk", filter=Q(known_by__character__owner__is_active=True), distinct=True),
+            )
+            .order_by("profession__slug")
+        )
+        return Response(
+            [
+                {
+                    "profession": row["profession__slug"],
+                    "total": row["total"],
+                    "known": row["known"],
+                    "complete": row["profession_id"] in complete,
+                    "by_character": counts[row["profession_id"]],
+                    "preview": previews[row["profession_id"]],
+                }
+                for row in rows
+            ]
+        )
+
+
 class RecipeListView(ListAPIView):
     """Recettes : `profession` (slug), `q` (nom de recette ou d'objet produit)."""
 
@@ -274,6 +352,7 @@ class RecipeListView(ListAPIView):
             OpenApiParameter("profession", str),
             OpenApiParameter("q", str),
             OpenApiParameter("recipe", int, description="Identifiant du sort de fabrication"),
+            OpenApiParameter("artisan", int, description="Personnage actif connaissant la recette"),
             OpenApiParameter("coverage", str, enum=["missing", "unknown"]),
             OpenApiParameter("offset", int, description="Début de la page de 300 recettes"),
             OpenApiParameter(
@@ -293,7 +372,14 @@ class RecipeListView(ListAPIView):
             "known_by__character__player_class",
             "known_by__character__professions",
         )
-        if params.get("known") in ("1", "true"):
+        if params.get("artisan"):
+            artisan = serializers.IntegerField(min_value=1, max_value=2147483647).run_validation(
+                params["artisan"]
+            )
+            queryset = queryset.filter(
+                known_by__character_id=artisan, known_by__character__owner__is_active=True
+            )
+        elif params.get("known") in ("1", "true"):
             queryset = queryset.filter(known_by__character__owner__is_active=True).distinct()
         if params.get("recipe"):
             recipe_id = serializers.IntegerField(min_value=1, max_value=2147483647).run_validation(

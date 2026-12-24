@@ -138,7 +138,25 @@ function PollDetail({ poll }: { poll: Poll }) {
               autre.
             </p>
           )}
-          <Card className="p-0">
+          <Card>
+            {canVote && (
+              <div className="between mb-3">
+                <div>
+                  <div className="eyebrow">Votes · {totalVotes} au total</div>
+                  <h2 className="sheet-title">
+                    {poll.max_votes_per_user == null
+                      ? "Votes illimités"
+                      : `${poll.my_vote_count} / ${poll.max_votes_per_user} vote(s) utilisé(s)`}
+                  </h2>
+                </div>
+                <span className="text-sm text-muted">Clôture · {formatDateTime(poll.votes_end)}</span>
+                {voteLimitReached && (
+                  <p className="notice w-full">
+                    Pour changer de choix, retire d’abord un vote en cliquant sur « Voté ».
+                  </p>
+                )}
+              </div>
+            )}
             {poll.proposals.length === 0 ? (
               <p className="p-6 text-center text-sm text-muted">Pas encore de proposition. Lance-toi !</p>
             ) : (
@@ -169,9 +187,12 @@ function PollDetail({ poll }: { poll: Poll }) {
                           {proposal.note && ` · ${proposal.note}`}
                         </p>
                         {proposal.voters.length > 0 && (
-                          <p className="mt-1 text-xs text-muted">
-                            {proposal.voters.map((v) => v.display_name).join(", ")}
-                          </p>
+                          <details className="mt-1 text-sm text-muted">
+                            <summary className="text-gold">
+                              Voir les votants ({proposal.voters.length})
+                            </summary>
+                            <p>{proposal.voters.map((v) => v.display_name).join(", ")}</p>
+                          </details>
                         )}
                       </div>
                       <div className="flex items-center gap-2">

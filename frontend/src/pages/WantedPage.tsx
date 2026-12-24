@@ -46,9 +46,9 @@ export function WantedPage() {
     <>
       <PageTitle>Wanted · Têtes mises à prix</PageTitle>
       <p className="mb-4 text-sm text-muted">
-        Un joueur adverse qui tue un membre prend un point de prime. L'abattre rapporte sa prime du moment au
-        chasseur et à tout son groupe : elle retombe à zéro, jusqu'à ce qu'il tue de nouveau un membre.{" "}
-        {periodLabel}.
+        Un membre tué vaut un point Wanted. Abattre la cible rapporte ses points au groupe et remet son
+        compteur à zéro. Les <Link to="/primes">contrats en or</Link> sont indépendants. Période {periodLabel}
+        .
       </p>
 
       <div className="mb-6 flex flex-wrap gap-1.5">
@@ -90,6 +90,7 @@ export function WantedPage() {
  *  entre dans la fenêtre (ou au bouton, si l'observateur n'existe pas). Remontée à zéro quand la période change
  *  (clé du composant). */
 function EnemyList({ enemies, meId }: { enemies: WantedEnemyDetail[]; meId: number }) {
+  const [expanded, setExpanded] = useState<string>();
   const [shown, setShown] = useState(PAGE);
   const sentinel = useRef<HTMLDivElement>(null);
   const remaining = Math.max(0, enemies.length - shown);
@@ -107,7 +108,14 @@ function EnemyList({ enemies, meId }: { enemies: WantedEnemyDetail[]; meId: numb
   return (
     <section className="mt-6 space-y-3">
       {enemies.slice(0, shown).map((enemy, i) => (
-        <EnemyCard key={enemy.key} enemy={enemy} rank={i + 1} meId={meId} />
+        <EnemyCard
+          open={expanded === enemy.key}
+          toggle={() => setExpanded(expanded === enemy.key ? undefined : enemy.key)}
+          key={enemy.key}
+          enemy={enemy}
+          rank={i + 1}
+          meId={meId}
+        />
       ))}
       {remaining > 0 && (
         <div ref={sentinel} className="flex justify-center pt-2">
@@ -140,9 +148,20 @@ function Totals({ totals }: { totals: WantedReport["totals"] }) {
   );
 }
 
-function EnemyCard({ enemy, rank, meId }: { enemy: WantedEnemyDetail; rank: number; meId: number }) {
+function EnemyCard({
+  enemy,
+  rank,
+  meId,
+  open,
+  toggle,
+}: {
+  enemy: WantedEnemyDetail;
+  rank: number;
+  meId: number;
+  open: boolean;
+  toggle: () => void;
+}) {
   const gamedata = useGameData();
-  const [open, setOpen] = useState(rank <= 3);
   const playerClass = findClass(gamedata.data, enemy.class);
   return (
     <Card className={clsx("space-y-3", rank <= 3 && "border-danger/40")}>
@@ -163,14 +182,16 @@ function EnemyCard({ enemy, rank, meId }: { enemy: WantedEnemyDetail; rank: numb
             <div className="text-sm text-muted">
               {playerClass?.name ?? "Classe inconnue"}
               {enemy.first_seen && <> · recherché depuis le {shortDate(enemy.first_seen)}</>}
-              {enemy.zones.length > 0 && <> · sévit à {enemy.zones.map((z) => z.zone).join(", ")}</>}
+              {enemy.zones.length > 0 && (
+                <> · sévit à {enemy.zones.map((z) => z.zone + " (" + z.deaths + ")").join(", ")}</>
+              )}
             </div>
           </div>
         </div>
         <div className="flex gap-6 text-right">
           <div>
             <div className="font-mono text-2xl text-danger">{enemy.points}</div>
-            <div className="text-xs uppercase tracking-wide text-muted">prime</div>
+            <div className="text-xs uppercase tracking-wide text-muted">points</div>
           </div>
           <div>
             <div className="font-mono text-2xl text-gold-light">{enemy.kills}</div>
@@ -199,11 +220,19 @@ function EnemyCard({ enemy, rank, meId }: { enemy: WantedEnemyDetail; rank: numb
         )}
         {!enemy.last_kill && <span className="text-danger">Jamais abattu</span>}
       </div>
-      <button type="button" className="text-sm text-muted hover:text-text" onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        className="text-sm text-muted hover:text-text"
+        aria-expanded={open}
+        onClick={toggle}
+      >
         {open
           ? "Masquer le détail"
           : `Voir le détail (${enemy.deaths.length} morts, ${enemy.kill_list.length} kills)`}
       </button>
+      <Link className="ml-3 text-sm" to={"/primes/nouvelle?cible=" + encodeURIComponent(enemy.name)}>
+        Poser une prime →
+      </Link>
       {open && (
         <div className="grid gap-4 md:grid-cols-2">
           <div>

@@ -112,7 +112,7 @@ export function CraftCosts({
         {picked ? (
           <aside className="hv-panel hv-detail" aria-label="Détail de la recette">
             <Back onClick={() => nav.pick(null)} />
-            <RecipeDetail recipe={picked} openItem={openItem} star={toggle(picked)} />
+            <RecipeDetail house={data.house} recipe={picked} openItem={openItem} star={toggle(picked)} />
           </aside>
         ) : (
           nav.full &&
@@ -130,10 +130,12 @@ export function CraftCosts({
 
 function RecipeDetail({
   recipe: r,
+  house,
   openItem,
   star,
 }: {
   recipe: AuctionRecipe;
+  house: string;
   openItem: OpenItem;
   star: React.ReactNode;
 }) {
@@ -164,7 +166,7 @@ function RecipeDetail({
       </div>
       <div className="hv-hero">
         <div>
-          {r.missing ? "Sous-total connu" : "Coût des composants"}
+          {r.missing ? "Prix incomplet · sous-total connu" : "Coût des composants"}
           <strong>
             <Money copper={r.cost} />
           </strong>
@@ -248,8 +250,11 @@ function RecipeDetail({
             ))}
           </div>
         )}
-        {guild.data?.[0] && (
-          <Link className="action action-primary" to={"/crafts?recette=" + recipe}>
+        {crafters.length > 0 && (
+          <Link
+            className="hv-action"
+            to={"/crafts?recette=" + recipe + (house ? "&hv=" + encodeURIComponent(house) : "")}
+          >
             Demander ce craft
           </Link>
         )}

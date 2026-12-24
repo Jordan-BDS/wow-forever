@@ -25,6 +25,30 @@ export function SectionLayout({
       : [];
   return (
     <div className="mb-5 grid gap-4">
+      {showTabs && tabs.length > 0 && (
+        <nav className="section-tabs" aria-label={section?.label}>
+          {tabs.map((t) => (
+            <Link
+              key={t.to}
+              aria-current={current?.to === t.to ? "page" : undefined}
+              to={t.to}
+              onPointerEnter={() => prefetch(t.to)}
+              onFocus={() => prefetch(t.to)}
+            >
+              {t.to === "/hv" ? (
+                <>
+                  <span className="sm:hidden" aria-hidden="true">
+                    HV
+                  </span>
+                  <span className="max-sm:sr-only">{t.label}</span>
+                </>
+              ) : (
+                t.label
+              )}
+            </Link>
+          ))}
+        </nav>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="page-title">
           {current && !/^\/(personnages|membres)\/\d+$/.test(pathname) && (
@@ -34,22 +58,6 @@ export function SectionLayout({
         </h1>
         {actions}
       </div>
-      {showTabs && tabs.length > 0 && (
-        <nav className="flex flex-wrap gap-1.5" aria-label={section?.label}>
-          {tabs.map((t) => (
-            <Link
-              key={t.to}
-              className="option"
-              aria-current={current?.to === t.to ? "page" : undefined}
-              to={t.to}
-              onPointerEnter={() => prefetch(t.to)}
-              onFocus={() => prefetch(t.to)}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-      )}
     </div>
   );
 }

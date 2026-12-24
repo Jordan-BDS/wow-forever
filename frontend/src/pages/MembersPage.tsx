@@ -1,5 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import clsx from "clsx";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMembers, useCharacters, useGuildAvailability, KEYS } from "@/api/hooks";
+import { normalizeText } from "@/lib/search";
+import { DetailButton } from "@/components/DetailButton";
+import { useCompact } from "@/lib/useCompact";
+import { Input } from "@/components/ui";
+import { WEEKDAYS_SHORT } from "@/lib/game";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage, type Member, type SiteRole } from "@/api/client";
@@ -8,26 +13,13 @@ import { Button, Card, PageTitle, RoleBadge, Select, Spinner } from "@/component
 import { formatAgo } from "@/lib/game";
 import { isOfficerOrAbove, outranks, ROLE_LABELS, ROLES } from "@/lib/roles";
 
-const MEMBERS_KEY = ["members"] as const;
-
-function useMembers() {
-  return useQuery({
-    queryKey: MEMBERS_KEY,
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/members/");
-      if (error || !data) throw new Error("Liste des membres indisponible");
-      return data;
-    },
-  });
-}
-
 export function MembersPage() {
   const me = useCurrentUser();
   const members = useMembers();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: MEMBERS_KEY });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: KEYS.members });
 
   const setActive = useMutation({
     mutationFn: async ({ member, active }: { member: Member; active: boolean }) => {
@@ -60,117 +52,170 @@ export function MembersPage() {
   const canManage = isOfficerOrAbove(me.site_role);
   const busy = setActive.isPending || setRole.isPending;
 
+  const compact = useCompact();
+  const characters = useCharacters();
+  const availability = useGuildAvailability();
+  const [query, setQuery] = useState("");
+  const [id, setId] = useState<number>();
+  const needle = normalizeText(query);
+  const matching = new Set(
+    characters.data
+      ?.filter((c) => normalizeText(c.name + " " + (c.surname ?? "")).includes(needle))
+      .map((c) => c.owner.id),
+  );
+  const visible = (members.data ?? [])
+    .filter(
+      (m) => matching.has(m.id) || normalizeText(m.display_name + " " + m.discord_username).includes(needle),
+    )
+    .sort((a, b) => a.display_name.localeCompare(b.display_name, "fr", { sensitivity: "base" }));
+  const member = visible.find((m) => m.id === id) ?? visible[0];
+  const isMe = member?.id === me.id;
+  const manageable = member && canManage && !isMe && outranks(me.site_role, member.site_role);
+  const chars = characters.data
+    ?.filter((c) => c.owner.id === member?.id)
+    .sort((a, b) => Number(b.is_main) - Number(a.is_main));
+  const slots = availability.data?.filter((s) => s.user === member?.id);
+  const details = member && (
+    <Card className="space-y-4 review-detail">
+      <div className="between">
+        <h2>{member.display_name}</h2>{" "}
+        {member.is_active ? (
+          <span className="text-success">Actif</span>
+        ) : (
+          <span className="text-danger">
+            Désactivé
+            {member.deactivation_reason === "discord" && " (Discord)"}
+          </span>
+        )}
+      </div>
+      <p className="text-muted">@{member.discord_username}</p>
+      {member.bio && <p className="whitespace-pre-wrap">{member.bio}</p>}
+      <div>
+        <h3 className="eyebrow">Personnages</h3>
+        {characters.isError ? (
+          "Indisponibles"
+        ) : !chars ? (
+          <Spinner />
+        ) : !chars.length ? (
+          "Aucun personnage"
+        ) : (
+          chars.map((c) => (
+            <Link className="review-line" key={c.id} to={"/personnages/" + c.id}>
+              {c.name}{" "}
+              <small>
+                {c.is_main ? "Principal" : "Reroll"} · niv. {c.level ?? "?"}
+              </small>
+            </Link>
+          ))
+        )}
+      </div>
+      <div>
+        <h3 className="eyebrow">Disponibilités · Paris</h3>
+        {availability.isError ? (
+          "Indisponibles"
+        ) : !slots ? (
+          <Spinner />
+        ) : (
+          slots
+            .map((s) => WEEKDAYS_SHORT[s.weekday] + " " + s.start_hour + "–" + s.end_hour + " h")
+            .join(" · ") || "Aucun créneau renseigné"
+        )}
+      </div>
+      <div>
+        <h3 className="eyebrow">Compagnon</h3>{" "}
+        {member.companion ? (
+          <span className="text-success">
+            Lié
+            <span className="text-xs text-muted">
+              {member.companion.devices > 1 ? ` · ${member.companion.devices} PC` : ""}
+              {member.companion.last_seen_at
+                ? ` · vu ${formatAgo(member.companion.last_seen_at)}`
+                : " · jamais connecté"}
+            </span>
+          </span>
+        ) : (
+          <span className="text-muted">Non renseigné</span>
+        )}
+      </div>
+      <div className="between">
+        <Link to={"/membres/" + member.id}>Fiche complète →</Link>{" "}
+        {me.site_role === "gm" && !isMe ? (
+          <Select
+            value={member.site_role}
+            disabled={busy}
+            aria-label={`Rôle de ${member.display_name}`}
+            onChange={(e) => setRole.mutate({ member, role: e.target.value as SiteRole })}
+          >
+            {ROLES.map((role) => (
+              <option key={role} value={role}>
+                {ROLE_LABELS[role]}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <RoleBadge role={member.site_role} />
+        )}{" "}
+        {manageable && (
+          <Button
+            variant={member.is_active ? "danger" : "ghost"}
+            disabled={busy}
+            onClick={() => setActive.mutate({ member, active: !member.is_active })}
+          >
+            {member.is_active ? "Désactiver" : "Réactiver"}
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+    </Card>
+  );
   return (
     <>
       <PageTitle>Membres</PageTitle>
-      {error && <p className="mb-4 text-sm text-danger">{error}</p>}
-      <Card className="overflow-x-auto p-0">
-        {members.isPending ? (
-          <div className="flex justify-center p-8">
-            <Spinner />
+      <Input
+        aria-label="Rechercher un membre"
+        className="mb-4"
+        placeholder="Compte, Discord ou personnage…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {members.isPending ? (
+        <Spinner />
+      ) : members.isError ? (
+        <Card role="alert">Liste des membres indisponible</Card>
+      ) : !member ? (
+        <Card>Aucun membre trouvé.</Card>
+      ) : (
+        <div className="review-split">
+          <div className="collection divide-y divide-border">
+            {visible.map((m) => (
+              <div key={m.id}>
+                <DetailButton
+                  active={m.id === member.id}
+                  onClick={() => {
+                    setError(null);
+                    setId(m.id);
+                  }}
+                >
+                  <img className="size-9 rounded-full" alt="" src={m.avatar_url} />
+                  <span className="flex-1">
+                    {m.display_name} {m.id === me.id && "(toi)"}
+                    <small className="block text-muted">
+                      {!m.is_active ? "Désactivé" : m.discord_username}
+                    </small>
+                  </span>
+                  <RoleBadge role={m.site_role} />
+                </DetailButton>
+                {compact && m.id === member.id && details}
+              </div>
+            ))}
           </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-border text-left text-xs text-muted">
-              <tr>
-                <th className="px-3 py-3 sm:px-4">Membre</th>
-                <th className="hidden px-3 py-3 sm:table-cell sm:px-4">Discord</th>
-                <th className="px-3 py-3 sm:px-4">Rôle</th>
-                <th className="px-3 py-3 sm:px-4">Statut</th>
-                <th className="hidden px-3 py-3 md:table-cell sm:px-4">Compagnon</th>
-                {canManage && <th className="px-3 py-3 text-right sm:px-4">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {/* Alphabétique sans tenir compte de la casse ni des accents (le serveur trie déjà, hors accents). */}
-              {[...(members.data ?? [])]
-                .sort((a, b) => a.display_name.localeCompare(b.display_name, "fr", { sensitivity: "base" }))
-                .map((member) => {
-                  const isMe = member.id === me.id;
-                  const manageable = canManage && !isMe && outranks(me.site_role, member.site_role);
-                  return (
-                    <tr
-                      key={member.id}
-                      className={clsx("border-b border-border/60", !member.is_active && "opacity-60")}
-                    >
-                      <td className="px-3 py-4 sm:px-4">
-                        <div className="flex items-center gap-3">
-                          <Link
-                            to={`/membres/${member.id}`}
-                            className="flex items-center gap-3 text-text hover:text-gold"
-                          >
-                            <img src={member.avatar_url} alt="" className="portrait size-9" />
-                            <span className="font-medium">{member.display_name}</span>
-                          </Link>
-                          {isMe && <span className="text-xs text-muted">(toi)</span>}
-                        </div>
-                      </td>
-                      <td className="hidden px-3 py-2 text-muted sm:table-cell sm:px-4">
-                        {member.discord_username}
-                      </td>
-                      <td className="px-3 py-2 sm:px-4">
-                        {me.site_role === "gm" && !isMe ? (
-                          <Select
-                            value={member.site_role}
-                            disabled={busy}
-                            aria-label={`Rôle de ${member.display_name}`}
-                            onChange={(e) => setRole.mutate({ member, role: e.target.value as SiteRole })}
-                          >
-                            {ROLES.map((role) => (
-                              <option key={role} value={role}>
-                                {ROLE_LABELS[role]}
-                              </option>
-                            ))}
-                          </Select>
-                        ) : (
-                          <RoleBadge role={member.site_role} />
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 sm:px-4">
-                        {member.is_active ? (
-                          <span className="text-success">Actif</span>
-                        ) : (
-                          <span className="text-danger">
-                            Désactivé
-                            {member.deactivation_reason === "discord" && " (Discord)"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="hidden whitespace-nowrap px-3 py-2 md:table-cell sm:px-4">
-                        {member.companion ? (
-                          <span className="text-success">
-                            Lié
-                            <span className="text-xs text-muted">
-                              {member.companion.devices > 1 ? ` · ${member.companion.devices} PC` : ""}
-                              {member.companion.last_seen_at
-                                ? ` · vu ${formatAgo(member.companion.last_seen_at)}`
-                                : " · jamais connecté"}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      {canManage && (
-                        <td className="whitespace-nowrap px-3 py-2 text-right sm:px-4">
-                          {manageable && (
-                            <Button
-                              variant={member.is_active ? "danger" : "ghost"}
-                              disabled={busy}
-                              onClick={() => setActive.mutate({ member, active: !member.is_active })}
-                            >
-                              {member.is_active ? "Désactiver" : "Réactiver"}
-                            </Button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-        )}
-      </Card>
+          {!compact && details}
+        </div>
+      )}
     </>
   );
 }

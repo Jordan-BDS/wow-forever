@@ -1,14 +1,13 @@
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorMessage, type Member } from "@/api/client";
-import { KEYS, useInvalidate, useMyAvailability } from "@/api/hooks";
+import { KEYS, useInvalidate } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import { ME_KEY, useLogout } from "@/auth/useMe";
-import { AvailabilityGrid } from "@/components/AvailabilityGrid";
+
 import { PendingCharactersCard, SyncJourney } from "@/components/GameSync";
-import { Button, Card, Field, Input, PageTitle, PageSkeleton, RoleBadge } from "@/components/ui";
-import { cellsToSlots, slotsToCells } from "@/lib/availability";
+import { Button, Card, Field, Input, PageTitle, RoleBadge } from "@/components/ui";
 
 type DmKind = "placement" | "reminder" | "craft" | "auction";
 
@@ -25,7 +24,8 @@ const DM_KINDS: { key: DmKind; label: string; help: string }[] = [
 
 export function ProfilePage() {
   const me = useCurrentUser();
-  const availability = useMyAvailability();
+  const [params] = useSearchParams();
+  const discord = params.get("vue") === "discord";
   const logout = useLogout();
   const navigate = useNavigate();
 
@@ -54,27 +54,42 @@ export function ProfilePage() {
         <h2 className="text-2xl">{me.display_name}</h2>
         <RoleBadge role={me.site_role} />
       </Card>
-      <div className="space-y-5">
-        <SyncJourney />
-        <PendingCharactersCard />
-        <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
-          <Card className="space-y-5">
-            <ProfileForm key={me.id} initialName={me.display_name} initialBio={me.bio ?? ""} />
-            <div className="rule-gold opacity-60" />
-            <DmPreferences key={`${me.dm_enabled}-${me.dm_muted_kinds.join(",")}`} me={me} />
+      <nav className="choices mb-5">
+        <Link className="option" aria-current={!discord ? "page" : undefined} to="/profil">
+          Synchronisation
+        </Link>
+        <Link className="option" aria-current={discord ? "page" : undefined} to="?vue=discord">
+          Discord
+        </Link>
+        <Link className="option" to="/disponibilites?vue=moi">
+          Disponibilités
+        </Link>
+      </nav>
+      {discord ? (
+        <div className="review-split">
+          <Card>
+            <DmPreferences me={me} />
           </Card>
-          {availability.isPending ? (
-            <PageSkeleton />
-          ) : availability.isError ? (
-            <Card role="alert">Tes disponibilités sont indisponibles.</Card>
-          ) : (
-            <AvailabilityEditor
-              key={JSON.stringify(availability.data)}
-              initial={slotsToCells(availability.data ?? [])}
-            />
-          )}
+          <Card className="space-y-3">
+            <h2>Alertes de prix</h2>
+            <p>
+              {me.dm_enabled !== false && !me.dm_muted_kinds.includes("auction")
+                ? "MP autorisés"
+                : "MP désactivés"}{" "}
+              · Les seuils restent accessibles sur le site.
+            </p>
+            <Link to="/hv?vue=suivi">Ouvrir mon suivi →</Link>
+          </Card>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-5">
+          <SyncJourney />
+          <PendingCharactersCard />
+          <Card>
+            <ProfileForm key={me.id} initialName={me.display_name} initialBio={me.bio ?? ""} />
+          </Card>
+        </div>
+      )}
     </>
   );
 }
@@ -147,7 +162,11 @@ function DmPreferences({ me }: { me: Member }) {
       await invalidate(ME_KEY);
       setMessage("Préférences enregistrées.");
     },
-    onError: (e) => setMessage(errorMessage(e)),
+    onError: (e) => {
+      setEnabled(me.dm_enabled ?? true);
+      setMuted(me.dm_muted_kinds as DmKind[]);
+      setMessage(errorMessage(e));
+    },
   });
 
   const apply = (nextEnabled: boolean, nextMuted: DmKind[]) => {
@@ -168,6 +187,7 @@ function DmPreferences({ me }: { me: Member }) {
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
+          disabled={save.isPending}
           checked={enabled}
           onChange={(e) => apply(e.target.checked, muted)}
           className="accent-gold"
@@ -180,7 +200,7 @@ function DmPreferences({ me }: { me: Member }) {
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
-                disabled={!enabled}
+                disabled={!enabled || save.isPending}
                 checked={!muted.includes(kind.key)}
                 onChange={(e) =>
                   apply(
@@ -200,54 +220,5 @@ function DmPreferences({ me }: { me: Member }) {
       </ul>
       {message && <p className="text-xs text-muted">{message}</p>}
     </div>
-  );
-}
-
-function AvailabilityEditor({ initial }: { initial: Set<string> }) {
-  const invalidate = useInvalidate();
-  const [cells, setCells] = useState(initial);
-  const [message, setMessage] = useState<string | null>(null);
-  const dirty = JSON.stringify([...cells].sort()) !== JSON.stringify([...initial].sort());
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const { error } = await api.PUT("/api/auth/me/availability/", { body: cellsToSlots(cells) });
-      if (error) throw error;
-    },
-    onSuccess: async () => {
-      await invalidate(KEYS.myAvailability, KEYS.guildAvailability);
-      setMessage("Disponibilités enregistrées.");
-    },
-    onError: (e) => setMessage(errorMessage(e)),
-  });
-
-  return (
-    <Card>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display text-lg">Mes disponibilités</h2>
-          <p className="text-xs text-muted">Clique sur les heures où tu joues en général (heure de Paris).</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {message && !dirty && <span className="text-sm text-muted">{message}</span>}
-          <Button disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-            Enregistrer
-          </Button>
-        </div>
-      </div>
-      <AvailabilityGrid
-        mode="edit"
-        cells={cells}
-        onToggle={(key) => {
-          setMessage(null);
-          setCells((prev) => {
-            const next = new Set(prev);
-            if (next.has(key)) next.delete(key);
-            else next.add(key);
-            return next;
-          });
-        }}
-      />
-    </Card>
   );
 }

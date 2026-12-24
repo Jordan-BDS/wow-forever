@@ -117,11 +117,20 @@ export function useCancelBounty() {
 }
 
 export function usePayBounty() {
-  return useBountyAction(({ id, hunterId }: { id: number; hunterId: number }) =>
-    api.POST("/api/sync/bounties/{id}/payments/", {
-      params: { path: { id } },
-      body: { hunter_id: hunterId },
-    }),
+  return useBountyAction(
+    ({
+      id,
+      hunterId,
+      expected,
+    }: {
+      id: number;
+      hunterId: number;
+      expected: { amount: number; items: number };
+    }) =>
+      api.POST("/api/sync/bounties/{id}/payments/", {
+        params: { path: { id } },
+        body: { hunter_id: hunterId, expected },
+      }),
   );
 }
 

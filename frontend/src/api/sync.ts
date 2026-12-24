@@ -62,7 +62,7 @@ export type CharacterProgress = {
   syncs?: { received_at: string; source: string; device: string | null }[];
 };
 
-export type RankingPeriod = "week" | "month" | "season" | "all";
+export type RankingPeriod = "week" | "month" | "season" | "all" | "awards";
 export type RankingBy = "player" | "character";
 
 /** Personnage cité par les classements : prénom, nom de famille (Forever) et classe. */
@@ -86,7 +86,7 @@ export type RankingCategory = {
   note: string;
   total: number;
   entries: RankingEntry[];
-  all_entries: { rank: number; user_id: number; value: number }[];
+  all_entries: { rank: number; user_id: number; value: number; character_id?: number; name?: string }[];
 };
 
 export type WeeklyTitle = components["schemas"]["HighlightTitle"];

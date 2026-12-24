@@ -1,4 +1,7 @@
-import { Link, useLocation, useNavigate } from "react-router";
+import { DetailButton } from "@/components/DetailButton";
+import { useCompact } from "@/lib/useCompact";
+import { Pill } from "@/components/ui";
+import { Link, useSearchParams, useLocation, useNavigate } from "react-router";
 import { Icon } from "@/components/Icon";
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
@@ -12,6 +15,7 @@ import {
   usePostBounty,
   type Bounty,
   type BountyItem,
+  type BountyDue,
   type LedgerLine,
 } from "@/api/bounties";
 import { api, errorMessage } from "@/api/client";
@@ -39,21 +43,7 @@ export function BountiesPage() {
           Primes
         </Link>
         <PageTitle>Poser une prime</PageTitle>
-        <div className="grid items-start gap-5 md:grid-cols-[1.5fr_1fr]">
-          <NewBountyForm />
-          <Card className="grid gap-3 text-sm text-muted">
-            <h2 className="text-xl text-text">Conditions de chasse</h2>
-            <p>
-              Vérifie le nom exact de la cible en jeu. Le mot pour la guilde accompagne ta prime sur le site
-              et dans l’addon.
-            </p>
-            <p>
-              Tu règles les chasseurs en jeu, puis tu déclares le paiement. Les kills déjà comptés restent dus
-              en cas d’annulation.
-            </p>
-            <Link to="/primes/comptes">Voir mes comptes →</Link>
-          </Card>
-        </div>
+        <NewBountyForm />
       </>
     );
   return (
@@ -76,6 +66,10 @@ export function BountiesPage() {
 function BountyReport({ accounts }: { accounts: boolean }) {
   const report = useBounties();
   const me = useCurrentUser();
+  const [mine, setMine] = useState(false);
+  const { hash } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const compact = useCompact();
   if (report.isPending) return <PageSkeleton />;
   if (report.isError || !report.data)
     return (
@@ -84,29 +78,175 @@ function BountyReport({ accounts }: { accounts: boolean }) {
       </p>
     );
   const { bounties, ledger } = report.data;
-  if (accounts) {
-    const payable = bounties.filter((b) => b.can_pay && b.dues.some((d) => d.owed > 0 || d.items_owed > 0));
-    return (
-      <div className="grid gap-4">
-        <Ledger lines={ledger} me={me.id} />
-        {payable.length > 0 && <h2 className="mt-1 text-xl">Mes paiements à déclarer</h2>}
-        {payable.map((b) => (
-          <BountyCard key={b.id} bounty={b} />
+  if (accounts) return <Accounts bounties={bounties} ledger={ledger} me={me.id} />;
+  const sorted = bounties
+    .filter((c) => !mine || c.poster.id === me.id)
+    .sort(
+      (a, b) =>
+        Number(b.status === "open") - Number(a.status === "open") ||
+        Date.parse(b.created_at) - Date.parse(a.created_at),
+    );
+
+  const active =
+    sorted.find((c) => c.id === Number(params.get("contrat") ?? hash.replace("#prime-", ""))) ?? sorted[0];
+  const card = active && <BountyCard key={active.id} bounty={active} />;
+  return (
+    <>
+      <div className="between mb-4">
+        <div className="choices">
+          <Pill active={!mine} onClick={() => setMine(false)}>
+            Tous
+          </Pill>
+          <Pill active={mine} onClick={() => setMine(true)}>
+            Mes contrats
+          </Pill>
+        </div>
+        <Link to="/primes/comptes">Mes règlements →</Link>
+      </div>
+      {!active ? (
+        <Card>{mine ? "Tu n’as posé aucune prime." : "Aucune prime pour l’instant. Pose la première."}</Card>
+      ) : (
+        <div className="review-split">
+          <div className="collection divide-y divide-border">
+            {sorted.map((c) => (
+              <div key={c.id}>
+                <DetailButton
+                  active={active.id === c.id}
+                  onClick={() =>
+                    setParams({ contrat: String(c.id) }, { replace: true, preventScrollReset: true })
+                  }
+                >
+                  <Icon name={c.guild ? "guild" : "hunt"} />
+                  <span className="min-w-20 flex-1">
+                    {c.target}
+                    <small className="block text-muted">
+                      {c.poster.display_name} · {STATUS[c.status]}
+                    </small>
+                  </span>
+                  <strong className="text-gold">
+                    {rewardParts(c.amount, c.item_count, c.item?.name).join(" + ")} / kill
+                  </strong>
+                </DetailButton>
+                {compact && active.id === c.id && card}
+              </div>
+            ))}
+          </div>
+          {!compact && card}
+        </div>
+      )}
+    </>
+  );
+}
+
+function dueLabel(amount: number, count: number, bounty: Bounty) {
+  return [amount > 0 && formatMoney(amount), count > 0 && count + " × " + (bounty.item?.name ?? "objet")]
+    .filter(Boolean)
+    .join(" + ");
+}
+
+function Accounts({ bounties, ledger, me }: { bounties: Bounty[]; ledger: LedgerLine[]; me: number }) {
+  const tabs = ["À verser", "À recevoir", "Réglés"] as const;
+  const [tab, setTab] = useState<(typeof tabs)[number]>(tabs[0]);
+  const paid = tab === "Réglés";
+  const rows = bounties
+    .flatMap((b) => b.dues.map((d) => ({ b, d })))
+    .filter(({ b, d }) => {
+      const sender = b.poster.id === me,
+        recipient = d.hunter.id === me;
+      return paid
+        ? (sender || recipient) && (d.paid > 0 || d.items_paid > 0)
+        : (tab === tabs[0] ? sender : recipient) && (d.owed > 0 || d.items_owed > 0);
+    });
+  return (
+    <div className="space-y-4">
+      <div className="choices">
+        {tabs.map((t) => (
+          <Pill key={t} active={t === tab} onClick={() => setTab(t)}>
+            {t}
+          </Pill>
         ))}
       </div>
-    );
-  }
-  const sorted = [...bounties].sort(
-    (a, b) =>
-      Number(b.status === "open") - Number(a.status === "open") ||
-      Date.parse(b.created_at) - Date.parse(a.created_at),
+      <p className="text-muted">
+        {paid
+          ? "Totaux déclarés par contrat et par chasseur."
+          : "Règle la récompense en jeu avant de déclarer le paiement. Les points Wanted sont indépendants."}
+      </p>
+      {!rows.length ? (
+        <Card>
+          {paid
+            ? "Aucun règlement déclaré."
+            : tab === tabs[0]
+              ? "Tu n’as rien à verser."
+              : "Tu n’as rien à recevoir."}
+        </Card>
+      ) : (
+        rows.map(({ b, d }) => (
+          <Card key={b.id + "-" + d.hunter.id} className="space-y-2">
+            <div className="between">
+              <Link to={"/primes?contrat=" + b.id}>
+                {b.target} · {b.poster.display_name} → {d.hunter.display_name}
+              </Link>
+              <strong className="text-gold">
+                {paid ? dueLabel(d.paid, d.items_paid, b) : dueLabel(d.owed, d.items_owed, b)}
+              </strong>
+            </div>
+            {!paid && b.can_pay && <Payment bounty={b} due={d} />}
+          </Card>
+        ))
+      )}
+      <details>
+        <summary className="mb-3 text-gold">Soldes de la guilde</summary>
+        <Ledger lines={ledger} me={me} />
+      </details>
+    </div>
   );
+}
+
+function Payment({ bounty, due }: { bounty: Bounty; due: BountyDue }) {
+  const pay = usePayBounty();
+  const [confirmed, setConfirmed] = useState<string>();
+  const amount = dueLabel(due.owed, due.items_owed, bounty);
+  const hunters = [
+    ...new Set(
+      bounty.kills.flatMap((k) =>
+        k.hunters.filter((h) => h.user.id === due.hunter.id).map((h) => h.character.name),
+      ),
+    ),
+  ];
+  if (confirmed !== amount)
+    return (
+      <Button variant="ghost" onClick={() => setConfirmed(amount)}>
+        Déclarer le paiement
+      </Button>
+    );
   return (
-    <div className="grid gap-4">
-      {!sorted.length && <Card>Aucune prime pour l’instant. Pose la première.</Card>}
-      {sorted.map((b) => (
-        <BountyCard key={b.id} bounty={b} />
-      ))}
+    <div className="notice basis-full space-y-3">
+      <p>
+        As-tu déjà remis <strong>{amount}</strong> en jeu à {due.hunter.display_name}{" "}
+        {hunters.length > 0 && "(" + hunters.join(", ") + ")"} pour la prime sur {bounty.target} ?
+      </p>
+      <div className="choices">
+        <Button
+          disabled={pay.isPending}
+          onClick={() =>
+            pay.mutate({
+              id: bounty.id,
+              hunterId: due.hunter.id,
+              expected: { amount: due.owed, items: due.items_owed },
+            })
+          }
+        >
+          Confirmer le paiement
+        </Button>
+        <Button variant="ghost" disabled={pay.isPending} onClick={() => setConfirmed(undefined)}>
+          Retour
+        </Button>
+      </div>
+      {pay.isError && (
+        <p role="alert" className="text-danger">
+          {errorMessage(pay.error)}
+        </p>
+      )}
     </div>
   );
 }
@@ -150,14 +290,17 @@ function Ledger({ lines, me }: { lines: LedgerLine[]; me: number }) {
 
 function BountyCard({ bounty }: { bounty: Bounty }) {
   const cancel = useCancelBounty();
-  const pay = usePayBounty();
+
   const reward = rewardParts(bounty.amount, bounty.item_count, bounty.item?.name).join(" + ");
-  const failed = cancel.error ?? pay.error;
+  const failed = cancel.error;
 
   return (
     <Card
       id={"prime-" + bounty.id}
-      className={clsx("space-y-4 scroll-mt-5 target:border-gold", bounty.status !== "open" && "opacity-85")}
+      className={clsx(
+        "review-detail space-y-4 scroll-mt-5 target:border-gold",
+        bounty.status !== "open" && "opacity-85",
+      )}
     >
       <div className="flex flex-wrap items-center gap-3">
         <span className="medallion target">
@@ -179,6 +322,15 @@ function BountyCard({ bounty }: { bounty: Bounty }) {
           </span>
         </div>
       </div>
+      <p className="notice">
+        Plafond ·{" "}
+        {rewardParts(
+          bounty.amount * bounty.max_kills,
+          bounty.item_count * bounty.max_kills,
+          bounty.item?.name,
+        ).join(" + ")}
+      </p>
+      <Link to="/primes/comptes">Voir les règlements →</Link>
       {bounty.note && (
         <blockquote className="border-l-2 border-gold-dark pl-3 text-sm text-muted [overflow-wrap:anywhere]">
           « {bounty.note} »
@@ -215,15 +367,7 @@ function BountyCard({ bounty }: { bounty: Bounty }) {
                         due.owed > 0 && due.items_owed > 0 ? " + " : ""
                       }${due.items_owed > 0 ? `${due.items_owed} × ${bounty.item?.name ?? "objet"}` : ""}`}
                 </span>
-                {!settled && bounty.can_pay && (
-                  <Button
-                    variant="ghost"
-                    disabled={pay.isPending}
-                    onClick={() => pay.mutate({ id: bounty.id, hunterId: due.hunter.id })}
-                  >
-                    J'ai payé
-                  </Button>
-                )}
+                {!settled && bounty.can_pay && <Payment bounty={bounty} due={due} />}
               </li>
             );
           })}
@@ -252,14 +396,19 @@ function BountyCard({ bounty }: { bounty: Bounty }) {
 function NewBountyForm() {
   const navigate = useNavigate();
   const post = usePostBounty();
-  const [target, setTarget] = useState("");
+  const [params] = useSearchParams();
+  const existing = useBounties();
+  const [target, setTarget] = useState(() => (params.get("cible") ?? "").slice(0, 64));
   const [guild, setGuild] = useState(false);
   const [gold, setGold] = useState("");
   const [maxKills, setMaxKills] = useState("1");
   const [note, setNote] = useState("");
   const [item, setItem] = useState<BountyItem | null>(null);
   const [itemCount, setItemCount] = useState("1");
-
+  const targetKey = (name: string) => name.toLowerCase().trim().replace(/\s+/g, " ");
+  const duplicate = existing.data?.bounties.find(
+    (b) => b.guild === guild && b.status === "open" && targetKey(b.target) === targetKey(target),
+  );
   const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : NaN);
   const goldValue = gold.trim() === "" ? 0 : whole(gold);
   const kills = whole(maxKills);
@@ -293,8 +442,8 @@ function NewBountyForm() {
   };
 
   return (
-    <Card>
-      <form className="space-y-3" onSubmit={submit}>
+    <form className="review-split" onSubmit={submit}>
+      <Card className="space-y-3">
         <div className="flex gap-2" role="group" aria-label="Cible de la prime">
           {[false, true].map((choice) => (
             <button
@@ -311,6 +460,13 @@ function NewBountyForm() {
         <Field label={guild ? "Guilde adverse (nom exact en jeu)" : "Joueur adverse (nom exact en jeu)"}>
           <Input value={target} maxLength={64} onChange={(e) => setTarget(e.target.value)} />
         </Field>
+        {duplicate && (
+          <p role="status" className="rounded border border-gold p-3">
+            Un contrat de {duplicate.poster.display_name} vise déjà cette cible.{" "}
+            <Link to={"/primes?contrat=" + duplicate.id}>Voir l’offre</Link> ou poser une prime distincte.
+          </p>
+        )}
+        {existing.isError && <p role="alert">Vérification des autres contrats indisponible.</p>}
         {guild && (
           <p className="text-xs text-muted">
             Chaque membre abattu compte pour un kill, si l'addon du chasseur a lu sa guilde (plaque de nom,
@@ -339,18 +495,44 @@ function NewBountyForm() {
             onChange={(e) => setNote(Array.from(e.target.value).slice(0, 200).join(""))}
           />
         </Field>
-        <div aria-live="polite" className="rounded-md bg-bg p-3 text-sm text-gold">
+      </Card>
+      <Card className="review-detail space-y-4">
+        <div className="eyebrow">Avis de recherche · {guild ? "Guilde" : "Joueur"}</div>
+        <h2>{target.trim() || "Nom de la cible"}</h2>
+        {ready && (
+          <p>
+            {rewardParts(goldValue * 10000, item ? count : 0, item?.name).join(" + ")} par kill · {kills}{" "}
+            maximum
+          </p>
+        )}
+        {note && (
+          <blockquote className="border-l border-gold pl-3 whitespace-pre-wrap italic">{note}</blockquote>
+        )}
+        <div className="notice" aria-live="polite">
           {ready && most
             ? "Engagement maximal · " + most
             : "De 1 à 100 kills. Offre jusqu’à 100 000 po et 1 000 objets par kill."}
         </div>
+        <div className="space-y-2 text-sm text-muted">
+          {" "}
+          <h2 className="text-xl text-text">Conditions de chasse</h2>
+          <p>
+            Vérifie le nom exact de la cible en jeu. Le mot pour la guilde accompagne ta prime sur le site et
+            dans l’addon.
+          </p>
+          <p>
+            Tu règles les chasseurs en jeu, puis tu déclares le paiement. Les kills déjà comptés restent dus
+            en cas d’annulation.
+          </p>
+          <Link to="/primes/comptes">Voir mes comptes →</Link>
+        </div>
         {post.error != null && <p className="text-sm text-danger">{errorMessage(post.error)}</p>}
         <Button type="submit" disabled={!ready || post.isPending}>
           <Icon name="hunt" />
-          Poser la prime
+          {duplicate ? "Poser une prime distincte" : "Poser la prime"}
         </Button>
-      </form>
-    </Card>
+      </Card>
+    </form>
   );
 }
 

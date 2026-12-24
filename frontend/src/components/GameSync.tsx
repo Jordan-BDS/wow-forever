@@ -305,109 +305,129 @@ export function SyncJourney() {
         </p>
       </div>
 
-      <ol className="grid gap-x-4 gap-y-6 md:grid-cols-4">
-        <Step n={0} done={done} title="Installe le compagnon">
-          {release.data ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {release.data.assets.windows && (
-                <a href={release.data.assets.windows} className="inline-flex">
-                  <Button type="button">Windows</Button>
-                </a>
-              )}
-              {release.data.assets.macos && (
-                <a href={release.data.assets.macos} className="inline-flex">
-                  <Button type="button" variant="ghost">
-                    macOS
-                  </Button>
-                </a>
-              )}
-              {release.data.assets.addon && (
-                <a href={release.data.assets.addon} className="text-xs">
-                  Addon seul (zip)
-                </a>
-              )}
-              <span className="text-xs text-muted">version {release.data.version}</span>
-            </div>
-          ) : (
-            <p className="text-sm text-muted">Le compagnon n'est pas encore publié.</p>
-          )}
-          <p className="text-xs text-muted">
-            Il installe l'addon dans ton dossier WoW et envoie tes données tout seul. Sans lui : le zip de
-            l'addon dans Interface/AddOns, et le code à coller plus bas.
-          </p>
-        </Step>
-
-        <Step n={1} done={done} title="Lie-le à ton compte">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" disabled={generate.isPending} onClick={() => generate.mutate()}>
-              {pairing ? "Nouveau code" : active.length > 0 ? "Lier un autre PC" : "Obtenir un code"}
-            </Button>
+      {lastSync && (
+        <div className="mb-4 space-y-3">
+          <div className="choices">
+            {synced.map((c) => (
+              <Link className="option" key={c.id} to={`/personnages/${c.id}`}>
+                {c.name} · {c.last_synced_at ? formatAgo(c.last_synced_at) : "En attente"}
+              </Link>
+            ))}
           </div>
-          {pairing && (
-            <p className="text-sm">
-              À saisir dans le compagnon :{" "}
-              <code className="rounded bg-bg px-2 py-1 font-mono text-lg tracking-widest text-gold">
-                {pairing.code}
-              </code>
-              <span className="block text-xs text-muted">
-                valable jusqu'à {formatDateTime(pairing.expires_at)}
-              </span>
+          <p className="text-muted text-sm">
+            Une recette manque ? Ouvre le métier en jeu, puis fais <code>/reload</code> avec le compagnon
+            lancé. <Link to="/metiers">Métiers →</Link>
+          </p>
+        </div>
+      )}
+      <details open={!lastSync || !active.length}>
+        <summary className="text-gold mb-4">
+          {lastSync ? "Installation, liaison et appareils" : "Configurer le compagnon"}
+        </summary>
+        <ol className="grid gap-x-4 gap-y-6 md:grid-cols-4">
+          <Step n={0} done={done} title="Installe le compagnon">
+            {release.data ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {release.data.assets.windows && (
+                  <a href={release.data.assets.windows} className="inline-flex">
+                    <Button type="button">Windows</Button>
+                  </a>
+                )}
+                {release.data.assets.macos && (
+                  <a href={release.data.assets.macos} className="inline-flex">
+                    <Button type="button" variant="ghost">
+                      macOS
+                    </Button>
+                  </a>
+                )}
+                {release.data.assets.addon && (
+                  <a href={release.data.assets.addon} className="text-xs">
+                    Addon seul (zip)
+                  </a>
+                )}
+                <span className="text-xs text-muted">version {release.data.version}</span>
+              </div>
+            ) : (
+              <p className="text-sm text-muted">Le compagnon n'est pas encore publié.</p>
+            )}
+            <p className="text-xs text-muted">
+              Il installe l'addon dans ton dossier WoW et envoie tes données tout seul. Sans lui : le zip de
+              l'addon dans Interface/AddOns, et le code à coller plus bas.
             </p>
-          )}
-          {active.length > 0 && (
-            <ul className="space-y-1 text-sm">
-              {active.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center gap-x-2">
-                  <span>{d.name}</span>
-                  <span className="text-xs text-muted">
-                    {d.last_seen_at ? `vu ${formatAgo(d.last_seen_at)}` : "jamais connecté"}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-xs text-muted underline-offset-2 hover:text-danger hover:underline"
-                    disabled={revoke.isPending}
-                    onClick={() => {
-                      if (window.confirm(`Révoquer « ${d.name} » ? Il devra être lié de nouveau.`))
-                        revoke.mutate(d.id);
-                    }}
-                  >
-                    révoquer
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {error && <p className="text-xs text-danger">{error}</p>}
-        </Step>
+          </Step>
 
-        <Step n={2} done={done} title="En jeu, envoie ton personnage">
-          <p className="text-sm">
-            Tape <code className="rounded bg-bg px-1.5 py-0.5 font-mono text-xs text-gold">/mf</code> et
-            laisse « Envoyer ce personnage » coché. Les données partent à chaque déconnexion ou /reload.
-          </p>
-          <p className="text-xs text-muted">
-            Niveau, métiers, recettes, talents, équipement : tout vient du jeu, rien à saisir ici.
-          </p>
-        </Step>
+          <Step n={1} done={done} title="Lie-le à ton compte">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" disabled={generate.isPending} onClick={() => generate.mutate()}>
+                {pairing ? "Nouveau code" : active.length > 0 ? "Lier un autre PC" : "Obtenir un code"}
+              </Button>
+            </div>
+            {pairing && (
+              <p className="text-sm">
+                À saisir dans le compagnon :{" "}
+                <code className="rounded bg-bg px-2 py-1 font-mono text-lg tracking-widest text-gold">
+                  {pairing.code}
+                </code>
+                <span className="block text-xs text-muted">
+                  valable jusqu'à {formatDateTime(pairing.expires_at)}
+                </span>
+              </p>
+            )}
+            {active.length > 0 && (
+              <ul className="space-y-1 text-sm">
+                {active.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-x-2">
+                    <span>{d.name}</span>
+                    <span className="text-xs text-muted">
+                      {d.last_seen_at ? `vu ${formatAgo(d.last_seen_at)}` : "jamais connecté"}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-xs text-muted underline-offset-2 hover:text-danger hover:underline"
+                      disabled={revoke.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Révoquer « ${d.name} » ? Il devra être lié de nouveau.`))
+                          revoke.mutate(d.id);
+                      }}
+                    >
+                      révoquer
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {error && <p className="text-xs text-danger">{error}</p>}
+          </Step>
 
-        <Step n={3} done={done} title="Tes personnages">
-          {synced.length === 0 ? (
-            <p className="text-sm text-muted">Ils apparaîtront ici au premier envoi.</p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              {synced.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-baseline gap-x-2">
-                  <Link to={`/personnages/${c.id}`}>{c.name}</Link>
-                  <span className="text-xs text-muted">
-                    niveau {c.level}
-                    {c.last_synced_at ? ` · ${formatAgo(c.last_synced_at)}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Step>
-      </ol>
+          <Step n={2} done={done} title="En jeu, envoie ton personnage">
+            <p className="text-sm">
+              Tape <code className="rounded bg-bg px-1.5 py-0.5 font-mono text-xs text-gold">/mf</code> et
+              laisse « Envoyer ce personnage » coché. Les données partent à chaque déconnexion ou /reload.
+            </p>
+            <p className="text-xs text-muted">
+              Niveau, métiers, recettes, talents, équipement : tout vient du jeu, rien à saisir ici.
+            </p>
+          </Step>
+
+          <Step n={3} done={done} title="Tes personnages">
+            {synced.length === 0 ? (
+              <p className="text-sm text-muted">Ils apparaîtront ici au premier envoi.</p>
+            ) : (
+              <ul className="space-y-1 text-sm">
+                {synced.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-baseline gap-x-2">
+                    <Link to={`/personnages/${c.id}`}>{c.name}</Link>
+                    <span className="text-xs text-muted">
+                      niveau {c.level}
+                      {c.last_synced_at ? ` · ${formatAgo(c.last_synced_at)}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Step>
+        </ol>
+      </details>
 
       <details className="mt-5 border-t border-border/70 pt-3 text-sm">
         <summary className="cursor-pointer text-muted hover:text-text">

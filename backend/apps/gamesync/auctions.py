@@ -850,7 +850,9 @@ def recipe_costs(user, house: str = "", q: str = "", scope: str = "", page: int 
     searching = len(needle) >= 2
     if scope == "favorites" or (scope != "all" and not searching):
         recipes = recipes.filter(pk__in=favorites)
-    if searching:
+    if searching and needle.startswith("#") and needle[1:].isdecimal() and len(needle) <= 10:
+        recipes = recipes.filter(pk=int(needle[1:]))
+    elif searching:
         recipes = recipes.filter(
             Q(name__icontains=needle)
             | Q(product__name__icontains=needle)

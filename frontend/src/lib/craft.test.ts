@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { requiredComponents } from "./craft";
+import { estimateBalance, requiredComponents } from "./craft";
+
+describe("estimateBalance", () => {
+  const reagents = [
+    { item_id: 10, name: "Fil", count: 3 },
+    { item_id: 2, name: "Lin", count: 5 },
+  ];
+  const prices = [{ item_id: 2, price: 150 }];
+  it("compte uniquement les composants restant à fournir", () => {
+    expect(estimateBalance(reagents, { 10: 3, 2: 2 }, prices)).toBe(450);
+    expect(estimateBalance(reagents, { 10: 3, 2: 5 }, [])).toBe(0);
+  });
+  it("ne présente pas un coût partiel comme un total", () => {
+    expect(estimateBalance(reagents, { 10: 2 }, prices)).toBeNull();
+    expect(estimateBalance(reagents, {}, [...prices, { item_id: 10, price: null }])).toBeNull();
+  });
+});
 
 describe("requiredComponents", () => {
   it("arrondit au lot supérieur et regroupe les lignes d’un même composant", () => {

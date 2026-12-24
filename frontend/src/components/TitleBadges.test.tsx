@@ -24,7 +24,11 @@ it("shows all nine member titles in the same order regardless of the response or
   );
   const cards = screen.getAllByRole("listitem");
   expect(cards).toHaveLength(9);
-  expect(screen.getAllByRole("link")).toHaveLength(9);
+  expect(screen.getAllByRole("link")).toHaveLength(18);
+  expect(screen.getByText("Titre boss").closest("a")).toHaveAttribute(
+    "href",
+    "/classements?periode=awards&categorie=boss_kills",
+  );
   expect(screen.getByText("9 points de prime")).toBeVisible();
   const labels = cards.map((card) => within(card).getByText(/^Titre /).textContent);
   rerender(

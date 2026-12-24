@@ -5,7 +5,7 @@ import { AvailabilityGrid } from "@/components/AvailabilityGrid";
 import { CharacterName, ClassDot, GameRoleTag, LevelBadge } from "@/components/game";
 import { Card, PageTitle, RoleBadge, PageSkeleton } from "@/components/ui";
 import { namesByCell } from "@/lib/availability";
-import { findClass } from "@/lib/game";
+import { findClass, formatAgo, WEEKDAYS_SHORT } from "@/lib/game";
 
 export function MemberPage() {
   const id = Number(useParams().id);
@@ -47,6 +47,14 @@ export function MemberPage() {
         <Card>
           <h2 className="font-display text-lg">Profil</h2>
           <p className="mt-1 text-xs text-muted">Discord : {member.discord_username}</p>
+          {member.companion && (
+            <p className="text-sm">
+              Compagnon lié ·{" "}
+              {member.companion.last_seen_at
+                ? "vu " + formatAgo(member.companion.last_seen_at)
+                : "jamais connecté"}
+            </p>
+          )}
           <p className="mt-3 whitespace-pre-wrap text-sm">
             {member.bio || <em className="text-muted">Pas encore de bio.</em>}
           </p>
@@ -84,6 +92,12 @@ export function MemberPage() {
             <p className="mt-3 text-sm text-muted">Pas de créneaux renseignés.</p>
           ) : (
             <div className="mt-3">
+              <p className="mb-3 text-sm">
+                Heure de Paris ·{" "}
+                {slots
+                  .map((s) => WEEKDAYS_SHORT[s.weekday] + " " + s.start_hour + "–" + s.end_hour + " h")
+                  .join(" · ")}
+              </p>
               <AvailabilityGrid mode="heatmap" names={namesByCell(slots)} total={1} />
             </div>
           )}

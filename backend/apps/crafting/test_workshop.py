@@ -259,6 +259,31 @@ def test_site_validation_and_reverse_sync(world, member, other_member, as_user):
     assert CraftRequest.objects.get().status == "delivered"
 
 
+def test_workshop_summary_and_artisan_exclude_inactive_owners(world, member, as_user):  # noqa: F811
+    client = as_user(member)
+    crafter = world["crafter"]
+
+    def alchemy():
+        rows = client.get("/api/recipes/coverage/").json()
+        return next(r for r in rows if r["profession"] == "alchemy")
+
+    def recipes():
+        return [r["id"] for r in client.get("/api/recipes/", {"artisan": crafter.pk}).data]
+
+    assert recipes() == [MAJOR_MANA]
+    assert alchemy()["known"] == 1 and not alchemy()["complete"]
+    assert alchemy()["by_character"] == {str(crafter.pk): 1}
+    assert alchemy()["preview"][0]["id"] == MAJOR_MANA
+    crafter.professions.update(recipes_read_at=timezone.now())
+    assert alchemy()["complete"]
+    assert alchemy()["total"] == Recipe.objects.filter(profession=world["alchemy"]).count()
+    crafter.owner.is_active = False
+    crafter.owner.save(update_fields=["is_active"])
+    assert recipes() == []
+    assert alchemy()["known"] == 0 and not alchemy()["complete"]
+    assert not alchemy()["preview"] and not alchemy()["by_character"]
+
+
 def test_recipe_coverage(world, member, as_user):  # noqa: F811
     client = as_user(member)
     link = world["crafter"].professions.get()

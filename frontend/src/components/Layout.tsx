@@ -6,7 +6,6 @@ import { useCurrentUser } from "@/auth/useCurrentUser";
 import { SECTIONS, currentTab, isSectionActive } from "@/lib/navigation";
 import { Emblem } from "./Emblem";
 import { Footer } from "./Footer";
-import { Icon } from "./Icon";
 
 export function Layout() {
   const me = useCurrentUser();
@@ -19,8 +18,18 @@ export function Layout() {
       .filter(Boolean)
       .join(" — ");
   }, [title, pathname]);
+  // Les avatars Discord et les icônes de l’index sont externes.
+  function fallbackImage(e: React.SyntheticEvent) {
+    const img = e.target;
+    if (
+      img instanceof HTMLImageElement &&
+      img.src.startsWith("https://") &&
+      new URL(img.src).origin !== location.origin
+    )
+      img.src = "/favicon.svg?v=tabard";
+  }
   return (
-    <div className="flex min-h-screen flex-col">
+    <div onErrorCapture={fallbackImage} className="flex min-h-screen flex-col">
       <a className="sr-only focus:not-sr-only focus:p-3" href="#contenu">
         Aller au contenu
       </a>
@@ -43,7 +52,6 @@ export function Layout() {
                 onFocus={() => prefetch(section.to)}
               >
                 {section.label}
-                {section.to === "/plus" && <Icon name="down" size={13} />}
               </Link>
             ))}
           </nav>

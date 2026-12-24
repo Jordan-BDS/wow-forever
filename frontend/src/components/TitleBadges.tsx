@@ -17,7 +17,7 @@ export function TitleCards({
   const winners = new Map(titles.map((t) => [t.key, t]));
   return (
     <ul className="awards" aria-label={weekSpan(titles[0].week_start)}>
-      {WEEKLY_TITLES.map(({ key, label, unit }) => {
+      {WEEKLY_TITLES.map(({ key, label, unit, category }) => {
         const title = winners.get(key);
         const character = title?.character;
         return (
@@ -30,7 +30,12 @@ export function TitleCards({
               </span>
             )}
             <div className="min-w-0">
-              <p className="text-xs font-medium text-gold">{title?.label ?? label}</p>
+              <Link
+                className="text-xs font-medium text-gold hover:underline"
+                to={`/classements?periode=awards&categorie=${category}`}
+              >
+                {title?.label ?? label}
+              </Link>
               {title ? (
                 <>
                   <Link

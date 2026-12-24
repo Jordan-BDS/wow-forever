@@ -14,7 +14,7 @@ import { confirmedLabel, EVENT_KIND_LABEL, eventDay, formatTime } from "@/lib/ev
 import { formatRemaining } from "@/lib/game";
 import { launchPhase } from "@/lib/launch";
 import city from "@/assets/bg.webp";
-
+import { Shortcuts } from "@/components/Shortcuts";
 function Heading({
   icon,
   children,
@@ -42,7 +42,7 @@ function Heading({
   );
 }
 
-function Spotlight({ event }: { event?: UpcomingEvent }) {
+function Spotlight({ event, pending }: { event?: UpcomingEvent; pending: number }) {
   const guild = useGuild();
   const to = event ? `/agenda/${event.id}` : "/agenda/nouveau";
   return (
@@ -57,7 +57,15 @@ function Spotlight({ event }: { event?: UpcomingEvent }) {
           <Icon name={event ? "swords" : "guild"} />
           {event ? "Prochaine sortie" : "Bienvenue"}
         </div>
-        <h1>{event?.title || guild.data?.name || "WoW Forever"}</h1>
+        <h1>
+          {event ? (
+            <Link className="text-text hover:text-gold" to={to} state={{ fromHome: true }}>
+              {event.title}
+            </Link>
+          ) : (
+            guild.data?.name || "WoW Forever"
+          )}
+        </h1>
         {event ? (
           <div className="spot-meta">
             <time dateTime={event.starts_at}>
@@ -84,11 +92,17 @@ function Spotlight({ event }: { event?: UpcomingEvent }) {
             </Link>
           )}
           <Link
-            to={event ? to : "/agenda"}
+            to={pending ? "/agenda?filtre=attente" : event ? to : "/agenda"}
             state={{ fromHome: true }}
-            className="inline-flex min-h-10 items-center gap-2 font-medium text-text"
+            className="action action-ghost"
           >
-            {!event ? "Agenda" : event.kind === "raid" ? "Voir le raid" : "Voir la sortie"}{" "}
+            {pending
+              ? pending + " à confirmer"
+              : !event
+                ? "Agenda"
+                : event.kind === "raid"
+                  ? "Voir le raid"
+                  : "Voir la sortie"}{" "}
             <Icon name="arrow" size={15} />
           </Link>
         </div>
@@ -235,7 +249,12 @@ export function HomePage() {
           </button>
         </Card>
       ) : (
-        <Spotlight event={next} />
+        <Spotlight
+          event={next}
+          pending={
+            next?.pending_count ?? events.data?.filter((e) => e.signups_open && !e.my_signup).length ?? 0
+          }
+        />
       )}
       {countdown && <LaunchCountdown />}
       <div className="home-columns">
@@ -279,6 +298,7 @@ export function HomePage() {
         </section>
         <GuildNews />
       </div>
+      <Shortcuts />
       <WeeklyHonors />
     </div>
   );

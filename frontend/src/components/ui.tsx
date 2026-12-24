@@ -64,7 +64,7 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1 text-sm">
-      <span className="text-muted">{label}</span>
+      <span className="block text-muted">{label}</span>
       {children}
     </label>
   );

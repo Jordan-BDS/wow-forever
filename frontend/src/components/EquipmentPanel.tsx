@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState } from "react";
@@ -150,192 +151,208 @@ export function EquipmentPanel({ character, sets, canEdit }: Props) {
 
   return (
     <div className="space-y-4">
-      <Card className="flex flex-wrap items-center gap-2 text-sm">
-        {sets.length === 0 && <span className="text-muted">Aucun set d'équipement pour l'instant.</span>}
-        {sets.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setSelectedId(s.id)}
-            className={
-              s.id === selected?.id
-                ? "rounded-md border border-gold bg-gold/10 px-3 py-1 text-gold"
-                : "rounded-md border border-border px-3 py-1 text-muted hover:text-text"
-            }
-          >
-            {s.name}
-            {s.is_primary && " ★"}
-          </button>
-        ))}
-        {canEdit && (
-          <Button variant="ghost" disabled={create.isPending} onClick={() => create.mutate()}>
-            + Nouveau set
-          </Button>
-        )}
-        {canEdit && selected && (
-          <span className="ml-auto flex flex-wrap gap-2">
-            {!selected.is_primary && (
-              <Button variant="ghost" onClick={() => action.mutate({ kind: "primary" })}>
-                Principal
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => action.mutate({ kind: "duplicate" })}>
-              Dupliquer
+      {(canEdit || sets.length !== 1) && (
+        <Card className="flex flex-wrap items-center gap-2 text-sm">
+          {sets.length === 0 && <span className="text-muted">Aucun set d'équipement pour l'instant.</span>}
+          {sets.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSelectedId(s.id)}
+              className={
+                s.id === selected?.id
+                  ? "rounded-md border border-gold bg-gold/10 px-3 py-1 text-gold"
+                  : "rounded-md border border-border px-3 py-1 text-muted hover:text-text"
+              }
+            >
+              {s.name}
+              {s.is_primary && " ★"}
+            </button>
+          ))}
+          {canEdit && (
+            <Button variant="ghost" disabled={create.isPending} onClick={() => create.mutate()}>
+              + Nouveau set
             </Button>
-            {renaming === null && (
-              <Button variant="ghost" onClick={() => setRenaming(selected.name)}>
-                Renommer
+          )}
+          {canEdit && selected && (
+            <span className="ml-auto flex flex-wrap gap-2">
+              {!selected.is_primary && (
+                <Button variant="ghost" onClick={() => action.mutate({ kind: "primary" })}>
+                  Principal
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => action.mutate({ kind: "duplicate" })}>
+                Dupliquer
               </Button>
-            )}
-            <Button
-              variant="danger"
-              onClick={() => {
-                if (window.confirm(`Supprimer le set « ${selected.name} » ?`))
-                  action.mutate({ kind: "delete" });
+              {renaming === null && (
+                <Button variant="ghost" onClick={() => setRenaming(selected.name)}>
+                  Renommer
+                </Button>
+              )}
+              <Button
+                variant="danger"
+                onClick={() => {
+                  if (window.confirm(`Supprimer le set « ${selected.name} » ?`))
+                    action.mutate({ kind: "delete" });
+                }}
+              >
+                Supprimer
+              </Button>
+            </span>
+          )}
+          {renaming !== null && (
+            <form
+              className="flex w-full items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                action.mutate({ kind: "rename", name: renaming.trim() });
               }}
             >
-              Supprimer
-            </Button>
-          </span>
-        )}
-        {renaming !== null && (
-          <form
-            className="flex w-full items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              action.mutate({ kind: "rename", name: renaming.trim() });
-            }}
-          >
-            <Input
-              value={renaming}
-              maxLength={40}
-              autoFocus
-              onChange={(e) => setRenaming(e.target.value)}
-              className="max-w-xs"
-            />
-            <Button type="submit">OK</Button>
-            <Button type="button" variant="ghost" onClick={() => setRenaming(null)}>
-              Annuler
-            </Button>
-          </form>
-        )}
-      </Card>
+              <Input
+                value={renaming}
+                maxLength={40}
+                autoFocus
+                onChange={(e) => setRenaming(e.target.value)}
+                className="max-w-xs"
+              />
+              <Button type="submit">OK</Button>
+              <Button type="button" variant="ghost" onClick={() => setRenaming(null)}>
+                Annuler
+              </Button>
+            </form>
+          )}
+        </Card>
+      )}
       {error && <p className="text-sm text-danger">{error}</p>}
 
       {selected && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+        <div className="grid gap-4">
           <Card className="p-3">
-            <div className="grid gap-1.5 sm:grid-cols-2">
-              {SHEET_SLOTS.map((slot) => {
-                const entry = slots[slot.key];
-                const projected =
-                  !!entry?.item?.required_level && entry.item.required_level > (character.level ?? 1);
-                const invalid = slotErrors[slot.key];
-                return (
-                  <div
-                    key={slot.key}
-                    className={clsx(
-                      "group relative flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm transition",
-                      invalid
-                        ? "border-danger/60"
-                        : projected
-                          ? "border-dashed border-muted"
-                          : "border-border",
-                      canEdit && "hover:border-gold/60",
-                    )}
-                    title={
-                      invalid ??
-                      (projected ? `Projeté : niveau ${entry!.item!.required_level} requis` : undefined)
-                    }
-                  >
-                    {entry?.item ? (
-                      <img
-                        src={entry.item.icon_url}
-                        alt=""
-                        className={clsx("size-9 rounded border border-border", projected && "opacity-60")}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => setPicking(slot.key)}
-                        aria-label={`Équiper ${slot.label}`}
-                        className="flex size-9 items-center justify-center rounded border border-dashed border-border text-muted hover:border-gold hover:text-gold disabled:cursor-default disabled:hover:border-border disabled:hover:text-muted"
+            <div className="between mb-3">
+              <h3 className="sheet-title">Pièces équipées</h3>
+              <Link to={`/objets?perso=${character.id}&set=${selected.id}`}>Comparer →</Link>
+            </div>
+            {!canEdit && !Object.values(slots).some((slot) => slot.item) ? (
+              <p className="notice">
+                Aucune pièce dans cet envoi. <Link to="/profil">Vérifier la synchronisation</Link>
+              </p>
+            ) : (
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {SHEET_SLOTS.filter((slot) => canEdit || slots[slot.key]?.item || slotErrors[slot.key]).map(
+                  (slot) => {
+                    const entry = slots[slot.key];
+                    const projected =
+                      !!entry?.item?.required_level && entry.item.required_level > (character.level ?? 1);
+                    const invalid = slotErrors[slot.key];
+                    return (
+                      <div
+                        key={slot.key}
+                        className={clsx(
+                          "group relative flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm transition",
+                          invalid
+                            ? "border-danger/60"
+                            : projected
+                              ? "border-dashed border-muted"
+                              : "border-border",
+                          canEdit && "hover:border-gold/60",
+                        )}
+                        title={
+                          invalid ??
+                          (projected ? `Projeté : niveau ${entry!.item!.required_level} requis` : undefined)
+                        }
                       >
-                        +
-                      </button>
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[10px] text-muted">
-                        {slot.label}
-                        {projected && " · projeté"}
-                        {invalid && " · non portable"}
-                      </span>
-                      {entry?.item ? (
-                        <WowheadLink
-                          kind="item"
-                          id={entry.item.id}
-                          quality={entry.item.quality}
-                          className="block truncate font-medium"
-                          onClick={(e) => {
-                            // Pas de survol sur écran tactile : le nom ouvre le choix d'objet.
-                            e.preventDefault();
-                            if (canEdit) setPicking(slot.key);
-                          }}
-                        >
-                          {entry.item.name}
-                        </WowheadLink>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canEdit}
-                          onClick={() => setPicking(slot.key)}
-                          className="block text-left text-muted hover:text-gold disabled:cursor-default disabled:hover:text-muted"
-                        >
-                          {canEdit ? "Choisir un objet" : "—"}
-                        </button>
-                      )}
-                      {entry?.enchantment && (
-                        <span className="block truncate text-xs text-success">{entry.enchantment.name}</span>
-                      )}
-                    </span>
-                    {entry?.item && (
-                      <span className="absolute inset-y-0 right-1 flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                        <a
-                          href={`${WOWHEAD_URL}/item=${entry.item.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-sm border border-border bg-surface px-2 py-1 text-xs text-text hover:border-gold hover:text-gold"
-                        >
-                          Wowhead
-                        </a>
-                        {canEdit && (
-                          <>
+                        {entry?.item ? (
+                          <img
+                            src={entry.item.icon_url}
+                            alt=""
+                            className={clsx("size-9 rounded border border-border", projected && "opacity-60")}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() => setPicking(slot.key)}
+                            aria-label={`Équiper ${slot.label}`}
+                            className="flex size-9 items-center justify-center rounded border border-dashed border-border text-muted hover:border-gold hover:text-gold disabled:cursor-default disabled:hover:border-border disabled:hover:text-muted"
+                          >
+                            +
+                          </button>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[10px] text-muted">
+                            {slot.label}
+                            {projected && " · projeté"}
+                            {invalid && " · non portable"}
+                          </span>
+                          {entry?.item ? (
+                            <WowheadLink
+                              kind="item"
+                              id={entry.item.id}
+                              quality={entry.item.quality}
+                              className="block truncate font-medium"
+                              onClick={(e) => {
+                                // Pas de survol sur écran tactile : le nom ouvre le choix d'objet.
+                                e.preventDefault();
+                                if (canEdit) setPicking(slot.key);
+                              }}
+                            >
+                              {entry.item.name}
+                            </WowheadLink>
+                          ) : (
                             <button
                               type="button"
+                              disabled={!canEdit}
                               onClick={() => setPicking(slot.key)}
+                              className="block text-left text-muted hover:text-gold disabled:cursor-default disabled:hover:text-muted"
+                            >
+                              {canEdit ? "Choisir un objet" : "—"}
+                            </button>
+                          )}
+                          {entry?.enchantment && (
+                            <span className="block truncate text-xs text-success">
+                              {entry.enchantment.name}
+                            </span>
+                          )}
+                        </span>
+                        {entry?.item && (
+                          <span className="absolute inset-y-0 right-1 flex items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                            <a
+                              href={`${WOWHEAD_URL}/item=${entry.item.id}`}
+                              target="_blank"
+                              rel="noreferrer"
                               className="rounded-sm border border-border bg-surface px-2 py-1 text-xs text-text hover:border-gold hover:text-gold"
                             >
-                              Modifier
-                            </button>
-                            <button
-                              type="button"
-                              disabled={saveSlot.isPending}
-                              onClick={() =>
-                                saveSlot.mutate({ slot: slot.key, item: null, enchantment: null })
-                              }
-                              className="rounded-sm border border-danger/50 bg-surface px-2 py-1 text-xs text-danger hover:border-danger"
-                            >
-                              Vider
-                            </button>
-                          </>
+                              Wowhead
+                            </a>
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setPicking(slot.key)}
+                                  className="rounded-sm border border-border bg-surface px-2 py-1 text-xs text-text hover:border-gold hover:text-gold"
+                                >
+                                  Modifier
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={saveSlot.isPending}
+                                  onClick={() =>
+                                    saveSlot.mutate({ slot: slot.key, item: null, enchantment: null })
+                                  }
+                                  className="rounded-sm border border-danger/50 bg-surface px-2 py-1 text-xs text-danger hover:border-danger"
+                                >
+                                  Vider
+                                </button>
+                              </>
+                            )}
+                          </span>
                         )}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+            )}
           </Card>
 
           <Card className="text-sm">
@@ -398,7 +415,7 @@ export function EquipmentPanel({ character, sets, canEdit }: Props) {
                 </p>
               </>
             ) : (
-              <p className="text-muted">Calcul…</p>
+              <p className="text-muted">{stats.isError ? "Statistiques indisponibles." : "Calcul…"}</p>
             )}
           </Card>
         </div>

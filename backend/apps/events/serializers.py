@@ -187,8 +187,11 @@ class SignupPreviewSerializer(serializers.ModelSerializer):
 class UpcomingEventSerializer(EventSerializer):
     """Juste la carte d'accueil, sans publier la liste des inscrits."""
 
+    pending_count = serializers.IntegerField(read_only=True)
+
     class Meta(EventSerializer.Meta):
         fields = [
+            "pending_count",
             "id",
             "title",
             "kind",

@@ -1,12 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, fieldErrors, type EventKind, type GuildEvent } from "@/api/client";
 import { KEYS, useEvent, useGameData, useInvalidate } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import { Button, Card, Field, Input, PageTitle, Select, Spinner } from "@/components/ui";
 import { EVENT_KINDS, EVENT_KIND_LABEL, instancesFor } from "@/lib/events";
-import { toLocalInput } from "@/lib/game";
+import { parisISO, parisInput as toLocalInput } from "@/lib/paris";
 import { isOfficerOrAbove } from "@/lib/roles";
 
 interface FormState {
@@ -25,10 +25,9 @@ interface FormState {
 }
 
 function nextEvening(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(20, 30, 0, 0);
-  return toLocalInput(d);
+  const tomorrow = new Date(toLocalInput(new Date()).slice(0, 10) + "T00:00Z");
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10) + "T20:30";
 }
 
 function emptyForm(): FormState {
@@ -69,8 +68,12 @@ function fromEvent(e: GuildEvent): FormState {
 
 export function EventFormPage() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const date = params.get("debut") ?? "";
+  const initial = emptyForm();
+  if (parisISO(date)) initial.starts_at = date;
   if (id) return <EditEvent id={Number(id)} />;
-  return <EventForm initial={emptyForm()} />;
+  return <EventForm initial={initial} />;
 }
 
 function EditEvent({ id }: { id: number }) {
@@ -94,12 +97,12 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
   const save = useMutation({
     mutationFn: async () => {
       const num = (v: string) => (v === "" ? null : Number(v));
-      const iso = (v: string) => (v === "" ? null : new Date(v).toISOString());
+      const iso = (v: string) => (v === "" ? null : parisISO(v));
       const body = {
         title: form.title.trim(),
         kind: form.kind,
         instance: form.instance || null,
-        starts_at: new Date(form.starts_at).toISOString(),
+        starts_at: parisISO(form.starts_at)!,
         ends_at: iso(form.ends_at),
         description: form.description,
         max_size: num(form.max_size),
@@ -152,7 +155,9 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
     }
     update(patch);
   };
-
+  const allocated = +form.need_tanks + +form.need_heals + +form.need_dps;
+  const delta = form.max_size ? Number(form.max_size) - allocated : 0;
+  const invalidTime = [form.starts_at, form.ends_at, form.signup_deadline].some((x) => x && !parisISO(x));
   return (
     <>
       <PageTitle>{eventId === undefined ? "Nouvel événement" : `Modifier « ${initial.title} »`}</PageTitle>
@@ -161,7 +166,7 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
         onSubmit={(e) => {
           e.preventDefault();
           setErrors({});
-          save.mutate();
+          if (!invalidTime && delta >= 0) save.mutate();
         }}
       >
         <Card className="space-y-4">
@@ -294,8 +299,30 @@ function EventForm({ eventId, initial }: { eventId?: number; initial: FormState 
           </p>
         </Card>
 
-        <div className="flex items-center gap-3 lg:col-span-2">
-          <Button type="submit" disabled={save.isPending}>
+        <Card className="space-y-3 lg:col-span-2 bg-gradient-to-r from-surface-2 to-surface">
+          <div className="between">
+            <div>
+              <span className="eyebrow">Aperçu · {EVENT_KIND_LABEL[form.kind]}</span>
+              <h2 className="sheet-title">{form.title || "Départ à préciser"}</h2>
+            </div>
+            <p>{form.starts_at.split("T").join(" · ")} · Paris</p>
+          </div>
+          <div className="between">
+            <p>
+              Tank {form.need_tanks || "—"} · Heal {form.need_heals || "—"} · DPS {form.need_dps || "—"}
+            </p>
+            <strong aria-live="polite" className={delta < 0 ? "text-danger" : "text-gold"}>
+              {allocated}
+              {form.max_size ? " / " + form.max_size : ""} places réparties{" "}
+              {delta > 0 ? `· ${delta} libres` : delta < 0 ? `· ${-delta} en trop` : ""}
+            </strong>
+          </div>
+          {form.signup_deadline && <p>Clôture le {form.signup_deadline.replace("T", " à ")}</p>}
+          {form.description && <p className="text-muted whitespace-pre-line">{form.description}</p>}
+          {invalidTime && <p role="alert">Vérifie les horaires, cette heure n’existe pas à Paris.</p>}
+        </Card>
+        <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
+          <Button type="submit" disabled={save.isPending || invalidTime || delta < 0}>
             {eventId === undefined ? "Créer l'événement" : "Enregistrer"}
           </Button>
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>

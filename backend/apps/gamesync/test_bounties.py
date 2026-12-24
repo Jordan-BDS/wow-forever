@@ -129,7 +129,10 @@ class TestCounting:
         url = f"/api/sync/bounties/{posted.pk}/payments/"
         assert api_client.post(url, {"hunter_id": other_member.pk}, format="json").status_code == 400
         as_user(gm)
-        paid = api_client.post(url, {"hunter_id": member.pk}, format="json").json()
+        request = {"hunter_id": member.pk, "expected": {"amount": 10 * PO, "items": 0}}
+        assert api_client.post(url, request, format="json").status_code == 400
+        request["expected"]["amount"] = 15 * PO
+        paid = api_client.post(url, request, format="json").json()
         assert [(row["to"]["id"], row["amount"]) for row in paid["ledger"]] == [(other_member.pk, 5 * PO)]
         assert BountyPayment.objects.get().amount == 15 * PO
         assert (

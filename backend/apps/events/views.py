@@ -1,6 +1,7 @@
 from datetime import timedelta
 
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -52,9 +53,21 @@ class EventViewSet(viewsets.ModelViewSet):
     def upcoming(self, request: Request) -> Response:
         now = timezone.now()
         # Appliquer la même fin effective que Event.effective_status avant la limite.
+        upcoming = Event.objects.filter(
+            status=EventStatus.PLANNED, starts_at__gte=now - timedelta(days=1)
+        ).filter(Q(ends_at__gt=now) | Q(ends_at=None, starts_at__gt=now - DEFAULT_DURATION))
+        # Compter sur tout l’agenda avant de limiter les cartes, sans charger les autres inscrits.
+        pending = (
+            upcoming.alias(deadline=Coalesce("signup_deadline", "starts_at"))
+            .filter(deadline__gt=now)
+            .exclude(signups__user=request.user)
+            .order_by()
+            .values("status")
+            .annotate(total=Count("pk"))
+            .values("total")
+        )
         events = (
-            Event.objects.filter(status=EventStatus.PLANNED, starts_at__gte=now - timedelta(days=1))
-            .filter(Q(ends_at__gt=now) | Q(ends_at=None, starts_at__gt=now - DEFAULT_DURATION))
+            upcoming.annotate(pending_count=Coalesce(Subquery(pending), 0))
             .select_related("organizer", "instance")
             .prefetch_related(
                 Prefetch(

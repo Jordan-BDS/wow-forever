@@ -17,7 +17,7 @@ export function TestsPage() {
   if (me.site_role !== "gm") return <Navigate to="/roster" replace />;
   return (
     <>
-      <PageTitle>Tests en jeu</PageTitle>
+      <PageTitle>Diagnostics en jeu</PageTitle>
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-3">
           <AuctionReportsCard />
@@ -57,7 +57,7 @@ type ReportFilter = "all" | "problems" | "sent" | "none";
 
 const FILTERS: { value: ReportFilter; label: string; keep: (r: AuctionReport) => boolean }[] = [
   { value: "all", label: "Tout", keep: (r) => r.kind !== "no_file" },
-  { value: "problems", label: "Ça coince", keep: (r) => KINDS[r.kind]?.tone === "bad" },
+  { value: "problems", label: "À vérifier", keep: (r) => KINDS[r.kind]?.tone === "bad" },
   { value: "sent", label: "Envoyés", keep: (r) => r.kind === "sent" },
   { value: "none", label: "Sans addon de scan", keep: (r) => r.kind === "no_file" },
 ];
@@ -81,9 +81,16 @@ function reportFacts(r: AuctionReport): string[] {
 }
 
 /** Les constats des compagnons sur leurs fichiers de scan de l'hôtel des ventes. */
+const NEXT: Partial<Record<AuctionReport["kind"], string>> = {
+  no_scan: "Lance un scan complet, puis /reload. Vérifie ensuite la date du dernier envoi.",
+  stale: "Actualise la base avec un scan complet sur ce royaume.",
+  unreadable: "Vérifie le chemin du jeu dans le compagnon, puis relance le scan.",
+  failed: "Consulte le motif du refus et vérifie la liaison du compagnon avant de réessayer.",
+  not_allowed: "Vérifie le compte associé au compagnon et ses droits d’accès.",
+};
 function AuctionReportsCard() {
   const reports = useAuctionReports();
-  const [filter, setFilter] = useState<ReportFilter>("all");
+  const [filter, setFilter] = useState<ReportFilter>("problems");
   const [copied, setCopied] = useState(false);
   if (reports.isPending) return <Spinner />;
   const all = reports.data ?? [];
@@ -127,7 +134,9 @@ function AuctionReportsCard() {
         <p className="text-sm text-muted">
           {all.length === 0
             ? "Aucun constat reçu. Ils arrivent des compagnons 0.7.12 et suivants, à leur premier passage."
-            : "Aucun constat de ce genre."}
+            : filter === "problems"
+              ? "Aucun problème signalé sur les scans reçus."
+              : "Aucun constat de ce genre."}
         </p>
       ) : (
         <>
@@ -164,30 +173,28 @@ function ReportRow({ r }: { r: AuctionReport }) {
         kind.tone === "bad" ? "border-danger/40" : "border-border",
       )}
     >
-      <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
-        <span className="text-text">{formatDateTime(r.at)}</span>
-        {r.count > 1 && <span className="text-gold-light">×{r.count}</span>}
-        <span>{r.user}</span>
-        {r.device && <span>· {r.device}</span>}
-        <span>· compagnon {r.companion || "?"}</span>
-        {r.count > 1 && <span>· depuis le {formatDateTime(r.first_at)}</span>}
-      </div>
-      <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-        <span
-          className={clsx(
-            "font-medium",
-            kind.tone === "ok" ? "text-success" : kind.tone === "bad" ? "text-danger" : "text-text",
-          )}
-        >
-          {kind.label}
-        </span>
-        <span className="text-gold-light">
-          {r.source}
-          {r.house && ` · ${r.house}`}
-        </span>
-      </div>
-      {r.detail && <p className="mt-1 break-words">{r.detail}</p>}
-      {facts.length > 0 && <p className="mt-1 text-xs text-muted">{facts.join(" · ")}</p>}
+      <details>
+        <summary className="space-y-1">
+          <strong className={kind.tone === "bad" ? "text-danger" : "text-text"}>
+            {kind.label} · {r.user} · ×{r.count}
+          </strong>
+          <span className="block text-muted">Dernière occurrence · {formatDateTime(r.at)}</span>
+          {NEXT[r.kind] && <span className="block text-gold-light">{NEXT[r.kind]}</span>}
+        </summary>
+        <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
+          {r.device && <span>· {r.device}</span>}
+          <span>· compagnon {r.companion || "?"}</span>
+          {r.count > 1 && <span>· depuis le {formatDateTime(r.first_at)}</span>}
+        </div>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+          <span className="text-gold-light">
+            {r.source}
+            {r.house && ` · ${r.house}`}
+          </span>
+        </div>
+        {r.detail && <p className="mt-1 break-words">{r.detail}</p>}
+        {facts.length > 0 && <p className="mt-1 text-xs text-muted">{facts.join(" · ")}</p>}
+      </details>
     </li>
   );
 }
@@ -257,18 +264,30 @@ function AddonErrorsCard() {
 function ErrorRow({ e }: { e: AddonError }) {
   return (
     <li className="rounded-md border border-border bg-bg/60 p-3 text-sm">
-      <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
-        <span className="text-text">{e.at ? formatDateTime(e.at) : "heure inconnue"}</span>
-        {e.count > 1 && <span className="text-gold-light">×{e.count}</span>}
-        <span>{e.users.join(", ")}</span>
-        {e.count === 1 && e.device && <span>· {e.device}</span>}
-        <span>· addon {e.addons.join(", ")}</span>
-        {e.client && <span>· client {e.client}</span>}
-        <span>· reçu {formatDateTime(e.received_at)}</span>
-      </div>
-      <div className="mt-1 max-h-48 overflow-y-auto font-mono text-[12.5px] break-words whitespace-pre-wrap">
-        <span className="text-gold-light">{e.where || "?"}</span> : {e.error}
-      </div>
+      <details>
+        <summary>
+          <strong>
+            {e.where || "Erreur Lua"} · ×{e.count}
+          </strong>
+          <span className="block text-muted">
+            {e.at ? formatDateTime(e.at) : "Reçue le " + formatDateTime(e.received_at)} · {e.users.length}{" "}
+            compte(s)
+          </span>
+          <span className="block text-gold-light">
+            Vérifie la version de l’addon et le journal /mf erreurs.
+          </span>
+        </summary>
+        <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
+          <span>{e.users.join(", ")}</span>
+          {e.count === 1 && e.device && <span>· {e.device}</span>}
+          <span>· addon {e.addons.join(", ")}</span>
+          {e.client && <span>· client {e.client}</span>}
+          <span>· reçu {formatDateTime(e.received_at)}</span>
+        </div>
+        <div className="mt-1 max-h-48 overflow-y-auto font-mono text-[12.5px] break-words whitespace-pre-wrap">
+          <span className="text-gold-light">{e.where || "?"}</span> : {e.error}
+        </div>
+      </details>
     </li>
   );
 }

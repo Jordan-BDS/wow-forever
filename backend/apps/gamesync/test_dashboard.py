@@ -53,6 +53,13 @@ def test_upcoming_filters_before_limiting_and_only_returns_my_signup(
     with django_assert_num_queries(2):
         rows = client.get("/api/events/upcoming/").json()
     assert [e["id"] for e in rows] == [running.pk, *(e.pk for e in events[:3])]
+    assert rows[0]["pending_count"] == 5
+    events[-1].signup_deadline = now - timedelta(minutes=2)
+    events[-1].save()
+    Signup.objects.create(
+        user=member, event=events[0], role="tank", character=running.signups.get().character
+    )
+    assert client.get("/api/events/upcoming/").json()[0]["pending_count"] == 3
     assert rows[0]["confirmed"]["tank"] == 1
     assert rows[0]["my_signup"] == {"status": "present", "placement": "confirmed"}
     assert not rows[0]["signups_open"] and rows[1]["signups_open"]

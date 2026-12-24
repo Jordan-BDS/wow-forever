@@ -78,7 +78,7 @@ it("keeps market filters when moving between the three tabs", async () => {
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Coûts de craft" }));
-  expect(await screen.findByText("Sous-total connu")).toBeVisible();
+  expect(await screen.findByText("Prix incomplet · sous-total connu")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Marché" }));
   expect(await screen.findByRole("searchbox")).toHaveValue("cristal");
   expect(screen.getByRole("combobox", { name: "Rareté" })).toHaveValue("0");
@@ -109,10 +109,10 @@ it("links an incomplete recipe to the guild and opens the missing ingredient wit
   expect(await detail.findByRole("link", { name: /Thrall/ })).toHaveAttribute("href", "/personnages/1");
   expect(detail.getByRole("link", { name: "Demander ce craft" })).toHaveAttribute(
     "href",
-    "/crafts?recette=111",
+    "/crafts?recette=111&hv=PvP",
   );
   fireEvent.click(detail.getByRole("button", { name: /Cristal des arcanes/ }));
   expect(await screen.findByRole("searchbox")).toHaveValue("12363");
   fireEvent.click(await screen.findByRole("button", { name: "Retour à la recette" }));
-  expect(await screen.findByText("Sous-total connu")).toBeVisible();
+  expect(await screen.findByText("Prix incomplet · sous-total connu")).toBeVisible();
 });

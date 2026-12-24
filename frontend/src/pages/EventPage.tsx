@@ -28,7 +28,8 @@ import {
   formatLongDate,
   formatTime,
 } from "@/lib/events";
-import { GAME_ROLES, ROLE_LABEL, findClass, formatDateTime, formatRemaining, toLocalInput } from "@/lib/game";
+import { GAME_ROLES, ROLE_LABEL, findClass, formatDateTime, formatRemaining } from "@/lib/game";
+import { parisISO, parisInput as toLocalInput } from "@/lib/paris";
 import { isOfficerOrAbove } from "@/lib/roles";
 
 export function EventPage() {
@@ -50,7 +51,8 @@ function EventDetail({ event }: { event: GuildEvent }) {
   const refresh = () => invalidate(KEYS.events);
   const [params] = useSearchParams();
   const answering = params.has("repondre");
-  const fromHome = useLocation().state?.fromHome === true;
+  const origin = useLocation().state;
+  const fromHome = origin?.fromHome === true;
   async function answered() {
     await refresh();
     if (fromHome && answering) navigate("/", { replace: true });
@@ -93,7 +95,7 @@ function EventDetail({ event }: { event: GuildEvent }) {
     mutationFn: async (startsAt: string) => {
       const { data, error } = await api.POST("/api/events/{id}/duplicate/", {
         params: { path: { id: event.id } },
-        body: { starts_at: new Date(startsAt).toISOString() },
+        body: { starts_at: parisISO(startsAt)! },
       });
       if (error || !data) throw error ?? new Error();
       return data;
@@ -109,11 +111,14 @@ function EventDetail({ event }: { event: GuildEvent }) {
 
   return (
     <>
-      <Link to={fromHome ? "/" : "/agenda"} className="mb-4 inline-flex items-center gap-2 text-sm">
+      <Link
+        to={fromHome ? "/" : "/agenda" + (origin?.agenda ? "?" + origin.agenda : "")}
+        className="mb-4 inline-flex items-center gap-2 text-sm"
+      >
         <Icon name="back" size={15} />
         {fromHome ? "Accueil" : "Agenda"}
       </Link>
-      <div className="mb-6 flex flex-wrap items-center gap-3">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
         <EventThumb event={event} />
         <div className="min-w-[150px] flex-1">
           <h1 className="text-2xl sm:text-3xl">{event.title}</h1>
@@ -123,10 +128,15 @@ function EventDetail({ event }: { event: GuildEvent }) {
             {event.min_level && " · Niveau " + event.min_level} · Par{" "}
             <Link to={`/membres/${event.organizer.id}`}>{event.organizer.display_name}</Link>
           </p>
+          <p className="text-sm text-muted">
+            {event.signups_open
+              ? "Clôture · " + formatDateTime(event.signup_deadline ?? event.starts_at)
+              : "Inscriptions closes"}
+          </p>
         </div>
         <SignupBadge event={event} />
       </div>
-      <details className="mb-3" open={canManage}>
+      <details className="mb-3 text-sm">
         <summary className="mb-3 w-fit text-sm text-gold">
           {canManage ? "Gestion de la sortie" : "Options de la sortie"}
         </summary>
@@ -187,7 +197,10 @@ function EventDetail({ event }: { event: GuildEvent }) {
               onChange={(e) => setDuplicateAt(e.target.value)}
             />
           </Field>
-          <Button disabled={duplicate.isPending} onClick={() => duplicate.mutate(duplicateAt)}>
+          <Button
+            disabled={duplicate.isPending || !parisISO(duplicateAt)}
+            onClick={() => duplicate.mutate(duplicateAt)}
+          >
             Créer la copie
           </Button>
           <span className="text-xs text-muted">
@@ -197,13 +210,10 @@ function EventDetail({ event }: { event: GuildEvent }) {
       )}
       {error && <p className="mb-4 text-sm text-danger">{error}</p>}
 
-      <div
-        className={clsx(
-          "grid items-start gap-5 mb-5",
-          answering ? "md:grid-cols-[1.45fr_1fr]" : "md:grid-cols-[1fr_1.45fr]",
-        )}
-      >
-        {answering && <SignupWidget event={event} onChange={answered} />}
+      <div className="review-split mb-5">
+        <div className="space-y-2">
+          <SignupWidget event={event} onChange={answered} />
+        </div>
         <Card className="space-y-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg">
@@ -249,12 +259,19 @@ function EventDetail({ event }: { event: GuildEvent }) {
             </div>
           )}
         </Card>
-        {!answering && <SignupWidget event={event} onChange={answered} />}
       </div>
 
       <div className="space-y-4">
         <CompositionBoard event={event} canManage={canManage} onChange={refresh} onError={setError} />
-        <SignupList event={event} />
+        {event.signups.length > 0 && (
+          <details>
+            <summary className="text-gold mb-3">
+              Réponses par statut · {event.signups.length} dont{" "}
+              {event.signups.filter((s) => s.status === "absent").length} absence(s)
+            </summary>
+            <SignupList event={event} />
+          </details>
+        )}
       </div>
     </>
   );
@@ -459,6 +476,7 @@ function CompositionBoard({
   onError: (message: string) => void;
 }) {
   const gamedata = useGameData();
+  const [move, setMove] = useState<{ id: number; placement: Placement } | null>(null);
   const place = useMutation({
     mutationFn: async ({ signup, placement }: { signup: Signup; placement: Placement }) => {
       const { error } = await api.PATCH("/api/signups/{id}/", {
@@ -467,7 +485,10 @@ function CompositionBoard({
       });
       if (error) throw error;
     },
-    onSuccess: onChange,
+    onSuccess: async () => {
+      setMove(null);
+      await onChange();
+    },
     onError: (e) => onError(errorMessage(e)),
   });
   const remove = useMutation({
@@ -483,6 +504,8 @@ function CompositionBoard({
   const needs = roleNeeds(event);
   const renderSignup = (signup: Signup) => {
     const playerClass = findClass(gamedata.data, signup.character.player_class);
+    const before = event.confirmed[signup.role];
+    const after = before + Number(move?.placement === "confirmed") - Number(signup.placement === "confirmed");
     return (
       <li key={signup.id} className="flex flex-wrap items-center gap-2 text-sm">
         <ClassDot playerClass={playerClass} />
@@ -496,10 +519,16 @@ function CompositionBoard({
         {canManage && event.effective_status === "planned" && (
           <span className="ml-auto flex items-center gap-1">
             <Select
-              value={signup.placement}
+              value={move?.id === signup.id ? move.placement : signup.placement}
               aria-label={`Placement de ${signup.character.name}`}
               disabled={place.isPending}
-              onChange={(e) => place.mutate({ signup, placement: e.target.value as Placement })}
+              onChange={(e) =>
+                setMove(
+                  e.target.value === signup.placement
+                    ? null
+                    : { id: signup.id, placement: e.target.value as Placement },
+                )
+              }
               className="py-0.5 text-xs"
             >
               {PLACEMENTS.map((p) => (
@@ -519,6 +548,29 @@ function CompositionBoard({
               ✕
             </button>
           </span>
+        )}
+        {signup.comment && <small className="basis-full text-muted">« {signup.comment} »</small>}
+        {move?.id === signup.id && canManage && event.effective_status === "planned" && (
+          <div className="notice w-full space-y-2">
+            <p>
+              {signup.character.name} · {PLACEMENT_LABEL[move.placement]}
+            </p>
+            <p>
+              {ROLE_LABEL[signup.role]} confirmés · {before} → {after}
+              {needs[signup.role] != null && " / " + needs[signup.role]}
+            </p>
+            <div className="choices">
+              <Button
+                disabled={place.isPending}
+                onClick={() => place.mutate({ signup, placement: move.placement })}
+              >
+                Valider
+              </Button>
+              <Button disabled={place.isPending} variant="ghost" onClick={() => setMove(null)}>
+                Retour
+              </Button>
+            </div>
+          </div>
         )}
       </li>
     );

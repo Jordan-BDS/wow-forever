@@ -7,7 +7,7 @@ import pvp from "@/assets/pvp.svg";
 import dungeon from "@/assets/dungeon.svg";
 import dragon from "@/assets/dragon.svg";
 import clsx from "clsx";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { GuildEvent, UpcomingEvent } from "@/api/client";
 import { useCurrentUser } from "@/auth/useCurrentUser";
 import {
@@ -121,9 +121,14 @@ export function RoleSummary({ event, expanded = false }: { event: EventCard; exp
 }
 
 export function EventRow({ event, compact = false }: { event: EventCard; compact?: boolean }) {
+  const location = useLocation();
   const me = useCurrentUser();
   return (
-    <Link to={`/agenda/${event.id}`} className="event-row clickable">
+    <Link
+      to={`/agenda/${event.id}`}
+      state={location.pathname === "/agenda" ? { agenda: location.search.slice(1) } : undefined}
+      className="event-row clickable"
+    >
       <EventThumb event={event} />
       <span className="min-w-0 flex-1">
         <strong className="block font-semibold">{event.title}</strong>

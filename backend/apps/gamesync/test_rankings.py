@@ -707,6 +707,10 @@ class TestTitles:
         assert shown and shown[0]["week_start"] == "2026-09-14"
         data = rankings.compute_rankings("week", "player", now=next_monday_night)
         assert data["titles"][0]["week_start"] == "2026-09-14"
+        awarded = rankings.compute_rankings("awards", "character", now=next_monday_night)
+        assert (awarded["start"], awarded["end"]) == ("2026-09-14", "2026-09-20")
+        rows = [entry for category in awarded["categories"] for entry in category["all_entries"]]
+        assert rows and all(entry["name"] and entry["character_id"] for entry in rows)
         titles.award_weekly_titles(next_monday_night)
         assert rankings.current_titles(next_monday_night)[0]["week_start"] == "2026-09-21"
 

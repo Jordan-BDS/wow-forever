@@ -16,17 +16,35 @@ export function LoginPage() {
       <div className="flex flex-1 flex-col items-center justify-center px-4 py-12">
         <div className="banner w-full max-w-md rounded-xl border border-gold-dark/50 px-8 pt-10 pb-8 text-center">
           <Emblem className="mx-auto size-24" />
-          <h1 className="mt-5 font-display text-4xl text-gold">WoW Forever</h1>
+          <h1 className="mt-5 font-display text-4xl text-gold">
+            {import.meta.env.VITE_GUILD_NAME?.trim() || "WoW Forever"}
+          </h1>
           <div className="rule-gold mx-auto mt-3 w-40" />
           <p className="mt-3 text-sm text-muted">Par des zouaves, pour des zouaves.</p>
           {errorCode && (
-            <p className="mt-6 rounded-sm border border-danger/50 bg-danger/10 p-3 text-sm text-danger">
-              {LOGIN_ERRORS[errorCode] ?? "Connexion impossible."}
-            </p>
+            <div
+              role="alert"
+              className="mt-6 rounded-md border border-danger/50 bg-danger/10 p-4 text-left text-sm"
+            >
+              <p className="font-bold text-danger">
+                {Object.hasOwn(LOGIN_ERRORS, errorCode) ? LOGIN_ERRORS[errorCode] : "Connexion impossible."}
+              </p>
+              {["missing_role", "not_member", "discord_denied"].includes(errorCode) && (
+                <ol className="mt-3 list-decimal space-y-2 pl-5">
+                  <li>Vérifie le compte connecté dans Discord.</li>
+                  <li>Ouvre le serveur de la guilde et vérifie ton rôle avec un officier.</li>
+                  <li>Reviens ici pour autoriser la connexion.</li>
+                </ol>
+              )}
+              {errorCode === "deactivated" && <p>Contacte un officier pour vérifier ton accès.</p>}
+              {errorCode === "not_configured" && (
+                <p>Préviens le GM pour qu’il vérifie la connexion Discord.</p>
+              )}
+            </div>
           )}
           <a href={discordLoginUrl} className="action action-primary mt-8 w-full py-3">
             <DiscordLogo />
-            Entrer avec Discord
+            {errorCode ? "Réessayer avec Discord" : "Entrer avec Discord"}
           </a>
           <p className="mt-4 text-xs text-muted">
             Réservé aux membres du Discord de la guilde ayant le rôle « Membre ».

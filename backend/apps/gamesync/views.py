@@ -272,7 +272,12 @@ class BountyPaymentView(APIView):
     @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     def post(self, request: Request, pk: int) -> Response:
         try:
-            bounties.pay(request.user, get_object_or_404(Bounty, pk=pk), request.data.get("hunter_id"))
+            bounties.pay(
+                request.user,
+                get_object_or_404(Bounty, pk=pk),
+                request.data.get("hunter_id"),
+                expected=request.data.get("expected"),
+            )
         except bounties.BountyError as exc:
             raise ValidationError({"detail": str(exc)}) from exc
         return Response(bounties.report(request.user))
@@ -530,11 +535,13 @@ class HighlightsView(APIView):
 
 
 class RankingsView(APIView):
-    """Classements de guilde pour une période (week, month, season, all), par joueur ou par personnage."""
+    """Classements par joueur ou par personnage. La période awards correspond aux Roxors affichés."""
 
     @extend_schema(
         parameters=[
-            OpenApiParameter("period", OpenApiTypes.STR, description="week (défaut), month, season, all"),
+            OpenApiParameter(
+                "period", OpenApiTypes.STR, description="week (défaut), awards, month, season, all"
+            ),
             OpenApiParameter("by", OpenApiTypes.STR, description="player (défaut) ou character"),
         ],
         responses={200: OpenApiTypes.OBJECT},
@@ -546,7 +553,7 @@ class RankingsView(APIView):
 
         period = request.query_params.get("period", "week")
         by = request.query_params.get("by", "player")
-        period = period if period in rankings.PERIODS else "week"
+        period = period if period in rankings.RANKING_PERIODS else "week"
         by = by if by in ("player", "character") else "player"
         now = timezone.now()
         if (period, by) == ("week", "player"):

@@ -13,6 +13,9 @@ interface HeatmapProps {
   mode: "heatmap";
   names: Map<string, string[]>;
   total: number;
+  evening?: boolean;
+  current?: string;
+  onSelect?: (key: string) => void;
 }
 
 type Props = EditableProps | HeatmapProps;
@@ -20,24 +23,9 @@ type Props = EditableProps | HeatmapProps;
 /** Grille jour × heure, cliquable (mes dispos) ou en chaleur (dispos de la guilde). */
 export function AvailabilityGrid(props: Props) {
   const [selected, setSelected] = useState("");
-  const [day, hour] = selected.split("-").map(Number);
-  return (
-    <div>
-      {props.mode === "heatmap" && (
-        <div className="mb-2 rounded-md bg-bg p-3 text-sm" role="status">
-          {selected ? (
-            <>
-              <strong className="text-gold">
-                {WEEKDAYS_SHORT[day]} · {hour}h
-              </strong>{" "}
-              · {props.names.get(selected)?.join(", ") || "Personne"}
-            </>
-          ) : (
-            "Disponibilités par jour et par heure"
-          )}
-        </div>
-      )}
 
+  return (
+    <div className="space-y-3">
       <table className="w-full table-fixed border-separate border-spacing-0.5 text-[11px] sm:text-xs">
         <thead>
           <tr>
@@ -50,7 +38,7 @@ export function AvailabilityGrid(props: Props) {
           </tr>
         </thead>
         <tbody>
-          {GRID_HOURS.map((hour) => (
+          {GRID_HOURS.filter((hour) => props.mode === "edit" || !props.evening || hour >= 18).map((hour) => (
             <tr key={hour}>
               <th className="pr-1 text-right font-mono font-normal text-muted">{hour}h</th>
               {WEEKDAYS_SHORT.map((_, weekday) => {
@@ -65,7 +53,7 @@ export function AvailabilityGrid(props: Props) {
                         aria-label={`${WEEKDAYS_SHORT[weekday]} ${hour}h`}
                         onClick={() => props.onToggle(key)}
                         className={clsx(
-                          "h-10 sm:h-7 w-full rounded-sm border transition",
+                          "h-11 sm:h-10 w-full rounded-sm border transition",
                           on ? "border-success bg-success/70" : "border-border bg-surface-2 hover:bg-border",
                         )}
                       >
@@ -85,12 +73,17 @@ export function AvailabilityGrid(props: Props) {
                     <button
                       type="button"
                       aria-label={`${WEEKDAYS_SHORT[weekday]} ${hour}h · ${names.length} disponibles`}
-                      aria-pressed={selected === key}
-                      onClick={() => setSelected(key)}
+                      aria-pressed={(props.current ?? selected) === key}
+                      onClick={() => {
+                        setSelected(key);
+                        props.onSelect?.(key);
+                      }}
                       title={names.join(", ") || "Personne"}
                       className={clsx(
-                        "h-10 sm:h-7 w-full rounded-sm border",
-                        selected === key ? "border-gold ring-1 ring-gold" : "border-border",
+                        "h-11 sm:h-10 w-full rounded-sm border",
+                        (props.current ?? selected) === key
+                          ? "border-gold ring-1 ring-gold"
+                          : "border-border",
                         ratio > 0.6 && "font-semibold text-bg",
                       )}
                       style={{ background: `rgba(116, 216, 179, ${ratio * 0.89})` }}

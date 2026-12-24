@@ -1,4 +1,19 @@
 import type { RecipeIndex } from "@/api/client";
+export function estimateBalance(
+  parts: Ingredient[],
+  supplied: Record<string, number>,
+  prices: { item_id: number; price: number | null }[],
+) {
+  let copper = 0;
+  for (const part of parts) {
+    const remaining = part.count - (supplied[part.item_id] ?? 0);
+    if (remaining <= 0) continue;
+    const price = prices.find((p) => p.item_id === part.item_id)?.price;
+    if (price == null) return null;
+    copper += price * remaining;
+  }
+  return copper;
+}
 
 type Ingredient = { item_id: number; name: string; count: number };
 

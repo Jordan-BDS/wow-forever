@@ -68,42 +68,53 @@ function CharacterCard({
     return `${profession?.name ?? p.profession} ${p.skill}`;
   });
   return (
-    <Link to={`/personnages/${character.id}`} className="panel clickable flex flex-col gap-3 text-text">
-      <div className="flex flex-wrap items-center gap-3">
-        <Portrait slug={character.player_class} className="size-12" />
-        <div className="min-w-[100px] flex-1">
-          <CharacterName
-            name={character.name}
-            surname={character.surname}
-            playerClass={playerClass}
-            className="block font-display text-xl [overflow-wrap:anywhere]"
-          />
-          <div className="text-xs text-muted">
-            {race?.name} · {playerClass?.name}
-            {character.specialization && ` · ${specName(gamedata, character.specialization)}`}
+    <div className="panel flex flex-col gap-3 text-text">
+      <Link className="text-text" to={`/personnages/${character.id}`}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Portrait slug={character.player_class} className="size-12" />
+          <div className="min-w-[100px] flex-1">
+            <CharacterName
+              name={character.name}
+              surname={character.surname}
+              playerClass={playerClass}
+              className="block font-display text-xl [overflow-wrap:anywhere]"
+            />
+            <div className="text-xs text-muted">
+              {race?.name} · {playerClass?.name}
+              {character.specialization && ` · ${specName(gamedata, character.specialization)}`}
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <LevelBadge level={character.level ?? 1} />
+            {character.is_main && (
+              <span className="rounded border border-gold/50 px-1.5 text-[10px] text-gold">Principal</span>
+            )}
+            <SyncBadge character={character} compact />
+            <RolesToConfirmBadge character={character} />
           </div>
         </div>
-        <div className="flex flex-col items-end gap-1">
-          <LevelBadge level={character.level ?? 1} />
-          {character.is_main && (
-            <span className="rounded border border-gold/50 px-1.5 text-[10px] text-gold">Principal</span>
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
+          <GameRoleTag role={character.main_role} />
+          {character.off_role && (
+            <>
+              <span className="text-muted">/</span>
+              <GameRoleTag role={character.off_role as GameRole} muted />
+            </>
           )}
-          <SyncBadge character={character} compact />
-          <RolesToConfirmBadge character={character} />
+          <div className="ml-auto text-xs text-muted">
+            {professions.length > 0 ? professions.join(" · ") : "Aucun métier renseigné"}
+          </div>
         </div>
+      </Link>
+      <div className="choices mt-auto">
+        <Link
+          className={character.roles_confirmed === false ? "action action-primary" : "option"}
+          to={`/personnages/${character.id}/modifier`}
+        >
+          {character.roles_confirmed === false ? "Confirmer le rôle" : "Rôles et note"}
+        </Link>
+        <Link to={`/personnages/${character.id}`}>Ouvrir la fiche →</Link>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
-        <GameRoleTag role={character.main_role} />
-        {character.off_role && (
-          <>
-            <span className="text-muted">/</span>
-            <GameRoleTag role={character.off_role as GameRole} muted />
-          </>
-        )}
-        <div className="ml-auto text-xs text-muted">
-          {professions.length > 0 ? professions.join(" · ") : "Aucun métier renseigné"}
-        </div>
-      </div>
-    </Link>
+    </div>
   );
 }

@@ -331,7 +331,7 @@
   @media (max-width: 705px) {
     .guild-home,
     .home-columns {
-      gap: 19px;
+      gap: 14px;
     }
     .home-columns {
       grid-template-columns: minmax(0, 1fr);
@@ -359,9 +359,22 @@
       padding: 0 14px;
     }
     .award {
-      min-height: 76px;
-      padding: 10px 3px;
+      min-height: 62px;
+      padding: 7px 3px;
       gap: 14px;
+    }
+    .award > div {
+      flex: 1;
+      display: grid;
+      align-items: center;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .award > div > a:first-child {
+      grid-column: 1/-1;
+    }
+    .award > div > p {
+      max-width: 9rem;
+      text-align: right;
     }
     .award + .award {
       border-top: 1px solid var(--color-border);
@@ -408,7 +421,8 @@
       font-size: 0.84rem;
     }
     .story-actions .action {
-      padding: 9px 13px;
+      flex: 1;
+      padding: 9px 8px;
     }
     .capacity {
       margin: 0 18px;
@@ -448,8 +462,8 @@
       padding: 4px 5px;
     }
     .dispatch {
-      gap: 13px;
-      padding: 13px 14px;
+      gap: 10px;
+      padding: 10px 12px;
     }
   }
   @media (max-width: 380px) {

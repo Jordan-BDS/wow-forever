@@ -27,6 +27,7 @@ from .wanted import guild_wanted
 
 SEASON_START = date(2026, 11, 4)
 PERIODS = ("week", "month", "season", "all")
+RANKING_PERIODS = (*PERIODS, "awards")
 MIN_BG_FOR_RATE = 1
 GATHERING_KINDS = ("mining", "herbalism", "skinning", "fishing")
 
@@ -312,10 +313,17 @@ def compute_rankings(
     period: str = "week", by: str = "player", now: datetime | None = None, limit: int = 10, *, snapshots=None
 ) -> dict:
     now = now or timezone.now()
-    period = period if period in PERIODS else "week"
+    period = period if period in RANKING_PERIODS else "week"
     by = by if by in ("player", "character") else "player"
-    start, end = period_bounds(period, now)
-    previous = previous_bounds(period, start)
+    week_start, week_end = period_bounds("week", now)
+    shown = current_titles(now)
+    shown_week = date.fromisoformat(shown[0]["week_start"]) if shown else week_start - timedelta(days=7)
+    if period == "awards":
+        start, end = shown_week, shown_week + timedelta(days=6)
+        previous = previous_bounds("week", start)
+    else:
+        start, end = period_bounds(period, now)
+        previous = previous_bounds(period, start)
     if snapshots is None:
         snapshots = latest_snapshots()
 
@@ -364,11 +372,22 @@ def compute_rankings(
                     }
                     for e in entries[:limit]
                 ],
-                "all_entries": [{"rank": e.rank, "user_id": e.user_id, "value": e.value} for e in entries],
+                "all_entries": [
+                    {
+                        "rank": e.rank,
+                        "user_id": e.user_id,
+                        "value": e.value,
+                        **(
+                            {"character_id": e.character_id, "name": e.character_name}
+                            if by == "character"
+                            else {}
+                        ),
+                    }
+                    for e in entries
+                ],
             }
         )
 
-    week_start, week_end = period_bounds("week", now)
     weekly = current if start == week_start else windows(week_start, week_end)
     totals = {
         key: sum(v for v, _ in _snapshot_values(snapshots, key, week_start, week_end, weekly).values())
@@ -383,9 +402,6 @@ def compute_rankings(
             "pk",
         )
     }
-    shown = current_titles(now)
-    # Le Souffre-douleur accompagne les Roxors affichés : même semaine qu'eux, la semaine close sinon.
-    shown_week = date.fromisoformat(shown[0]["week_start"]) if shown else week_start - timedelta(days=7)
     mobs = guild_mobs(snapshots, start, end)
     week_mobs = mobs if start == week_start else guild_mobs(snapshots, week_start, week_end, limit=1)
     wanted = guild_wanted(snapshots, start, end)
