@@ -34,6 +34,12 @@ cd companion/core && cargo test               # le cœur, sans interface
 cd companion/app && npm install && npm run tauri dev   # l'application, pointée sur le site réglé dans la fenêtre
 ```
 
+## Emblème du tabard
+
+Le dessin de référence est dans `app/src-tauri/icons/source.svg`. Après une modification, lancer
+`npm run icons` depuis `companion/app` pour régénérer les icônes du compagnon et celles du site.
+Les deux applications utilisent le même dessin dans leur en-tête.
+
 ## Publier
 
 Un tag `companion-vX.Y.Z` déclenche `.github/workflows/companion-release.yml` : construction Windows (NSIS) et

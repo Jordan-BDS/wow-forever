@@ -29,6 +29,9 @@ h2 { font-size: 17px; }
 a { color: var(--gold-light); }
 .app { display: flex; flex-direction: column; height: 100%; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.header img { flex: none; }
+.header .identity { flex: 1; }
+.header > .muted { max-width: 33%; overflow-wrap: anywhere; text-align: right; }
 .main { flex: 1; overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .muted { color: var(--muted); font-size: 13px; }

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, type AppState, type AuctionOutcome, type PullOutcome, type SyncOutcome } from "./api";
 
+const tabard = new URL("../src-tauri/icons/source.svg?no-inline", import.meta.url).href;
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,8 @@ export function App() {
   return (
     <div className="app">
       <header className="header">
-        <div>
+        <img src={tabard} alt="" width={48} height={48} />
+        <div className="identity">
           <h1>Manuel Feralas</h1>
           <div className="muted">Compagnon · envoie tes données au site à chaque déconnexion</div>
         </div>
