@@ -103,9 +103,11 @@ class TestLoading:
         ).read_text(encoding="utf-8")
         login(lua)
         lua.globals().SlashCmdList.WOWFOREVERGUILDE("")
-        assert (
-            lua.globals().WoWForeverGuildeFrame.icon.texture == "Interface\\AddOns\\WoWForeverGuilde\\Samwise"
-        )
+        window = lua.globals().WoWForeverGuildeFrame
+        assert (window.width, window.height) == (700, 512)
+        assert window.banner.texture == "Interface\\AddOns\\WoWForeverGuilde\\Feralas"
+        atlas = (ADDON_DIR / "Feralas.tga").read_bytes()
+        assert atlas[12:18] == bytes((0, 4, 64, 0, 32, 8)) and len(atlas) == 18 + 1024 * 64 * 4
 
     def test_login_registers_events_and_welcomes(self):
         lua = boot()
@@ -520,18 +522,21 @@ class TestSession:
         assert panel.status.shown is True and export.shown is False
         panel.status.exportButton.scripts.OnClick(panel.status.exportButton)
         assert export.shown is True and panel.status.shown is False
-        # Huit onglets, un bouton chacun ; l'en-tête garde la sauvegarde à portée, quel que soit l'onglet.
-        labels = (
-            "Historique",
-            "Guilde en jeu",
-            "Wanted",
-            "Primes",
-            "Collecte",
-            "Réglages",
-            "Nouveautés",
-            "Diagnostic",
-        )
-        assert all(tab(label) for label in labels)
+        # Six onglets et les deux outils déplacés dans Réglages.
+        labels = ("Historique", "Guilde", "Wanted", "Primes", "Collecte", "Réglages")
+        assert len(list(window.tabs.keys())) == 6 and all(tab(label) for label in labels)
+        assert not window.sections.shown
+        tab("Réglages").scripts.OnClick()
+        assert window.sections.shown and window.tabs.settings.fresh
+        window.sections.buttons.diag.scripts.OnClick()
+        assert g._NS.UI.Shown("diag") and window.sections.shown
+        window.sections.buttons.news.scripts.OnClick()
+        assert g._NS.UI.Shown("news") and not window.tabs.settings.fresh
+        tab("Historique").scripts.OnClick()
+        assert not window.sections.shown
+        g._ADVANCE(121)
+        window.scripts.OnUpdate(window, 1)
+        assert "2 min" in window.session.text
         assert "sans sauvegarde" in window.session.text
         # « Sauvegarder » : le jeu refuse ReloadUI() à un addon. La souris sur le bouton pose dessus le bouton
         # sécurisé qui lance /reload ; en combat il ne peut pas se poser, et le clic dit de taper /reload.
@@ -672,6 +677,30 @@ class TestSession:
         assert anim.shown is True
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
+    def test_collect_scrolls_all_characters_and_opens_the_individual_export_setting(self):
+        lua = boot()
+        g = lua.globals()
+        login(lua)
+        lua.execute("""
+            for i = 1, 14 do
+              local entry = _NS.Store.Character("Alt" .. i)
+              entry.name, entry.class, entry.level = "Personnage supplémentaire " .. i, "MAGE", 50
+            end
+        """)
+        g.SlashCmdList.WOWFOREVERGUILDE("collecte")
+        status = g.WoWForeverGuildeCollect.status
+        assert len(status.charLines) == 15 and status.characters.height == 15 * 38
+        assert "Ouvre" in status.action.text
+        assert "Inclus" in status.included.text
+        status.included.scripts.OnClick()
+        panel = g.WoWForeverGuildeSettings
+        assert panel.groups.data.shown
+        panel.checks.send.checked = False
+        panel.checks.send.scripts.OnClick(panel.checks.send)
+        g.SlashCmdList.WOWFOREVERGUILDE("collecte")
+        assert "Exclu" in status.included.text
+        assert not list(g.WoWForeverGuildeDB.errors.values())
+
     def test_settings_tab_groups_every_checkbox(self):
         lua = boot()
         g = lua.globals()
@@ -684,7 +713,7 @@ class TestSession:
         assert sorted(checks) == sorted(
             [
                 "sharePosition", "minimapDots", "minimapButton", "gankAlerts",
-                "showDeaths", "soundDeaths", "announceDeaths", "wantedAlerts",
+                "showDeaths", "showKills", "soundDeaths", "announceDeaths", "wantedAlerts",
                 "bountyPlates", "bountyAlerts", "showLevels", "soundLevels", "announceLevels", "showStreaks", "soundStreaks",
                 "send", "sharePlaytime", "shareTrades", "reloadReminder", "scanReload",
             ]
@@ -715,14 +744,34 @@ class TestSession:
         assert settings.excluded[guid] is None and checks["send"].get() is True
         assert list(g.WoWForeverGuildeDB.errors.values()) == []
 
+    def test_settings_preserve_old_popup_preference_and_split_display_sound_and_sending(self):
+        lua = boot()
+        g = lua.globals()
+        g.WoWForeverGuildeDB = lua.table(settings=lua.table(showDeaths=False))
+        login(lua)
+        g.SlashCmdList.WOWFOREVERGUILDE("reglages")
+        choices = g.WoWForeverGuildeFrame.sections.buttons
+        panel = g.WoWForeverGuildeSettings
+        choices.alerts.scripts.OnClick()
+        assert panel.groups.display.shown and not panel.groups.data.shown
+        assert panel.checks.showKills.checked is False
+        panel.checks.showKills.checked = True
+        panel.checks.showKills.scripts.OnClick(panel.checks.showKills)
+        assert g.WoWForeverGuildeDB.settings.showDeaths is False
+        assert g.WoWForeverGuildeDB.settings.showKills is True
+        panel.modes.sounds.scripts.OnClick()
+        assert panel.groups.sounds.shown and not panel.groups.display.shown
+        panel.modes.announce.scripts.OnClick()
+        assert panel.groups.announce.shown and not panel.groups.sounds.shown
+        choices.data.scripts.OnClick()
+        assert panel.groups.data.shown and not panel.modes.announce.shown
+        g._NS.Store.Init()
+        assert g.WoWForeverGuildeDB.settings.showKills is True
+        assert not list(g.WoWForeverGuildeDB.errors.values())
+
     def test_news_tab_shows_release_notes_and_flags_the_unread_ones(self):
-        def tab(g, label):
-            (button,) = [
-                f
-                for f in list(g._FRAMES.values())
-                if f.kind == "Button" and f.scripts.OnClick and getattr(f.text, "text", None) == label
-            ]
-            return button
+        def news_button(g):
+            return g.WoWForeverGuildeFrame.sections.buttons.news
 
         # Chaque version du code a ses notes : sans elles, rien ne serait annoncé à la mise à jour.
         lua = boot()
@@ -744,7 +793,7 @@ class TestSession:
         assert any("Version 0.6.13 : ce qui change" in m for m in list(g._CHAT.values()))
         mf = g.SlashCmdList.WOWFOREVERGUILDE
         mf("qui")
-        assert tab(g, "Nouveautés").fresh is True
+        assert news_button(g).fresh is True
         mf("nouveautes")
         text = g.WoWForeverGuildeNews.text.text
         assert "0.6.13|r  |cff5ad15anouveau|r" in text and "Popups relus" in text and "0.6.12" in text
@@ -754,7 +803,7 @@ class TestSession:
         # Lues : plus rien à signaler, ni sur l'onglet ni au prochain passage.
         assert g.WoWForeverGuildeDB.settings.changelogSeen == "0.6.13" and g._NS.UI.NewsUnseen() is None
         mf("qui")
-        assert tab(g, "Nouveautés").fresh is False
+        assert news_button(g).fresh is False
         mf("nouveautes")
         assert "nouveau|r" not in g.WoWForeverGuildeNews.text.text
 
@@ -982,7 +1031,14 @@ class TestSession:
         ]
         assert len(rows) == 3 and panel.empty.shown is False
         top = next(r for r in rows if r.line.kind == "bounty")
-        assert top.text.text == history[0][1] and top.sub.text == history[0][2]
+        assert top.text.text == history[0][1] and top.sub.text == "Wanted · Prime de 3 points · Durotar"
+        assert top.age.text == "à l'instant"
+        panel.filters.kill.scripts.OnClick()
+        assert [r.line.kind for r in rows if r.shown] == ["kill"]
+        panel.filters.level.scripts.OnClick()
+        assert panel.empty.shown and not any(r.shown for r in rows)
+        panel.filters.all.scripts.OnClick()
+        assert all(r.shown for r in rows) and not panel.empty.shown
 
         # Un coéquipier s'ajoute au kill : l'entrée est corrigée, pas doublée.
         g._ADVANCE(60)
@@ -1005,6 +1061,7 @@ class TestSession:
         # Popups coupés : les morts et les kills sont notés quand même.
         g.WoWForeverGuildeDeath.shown = False
         g.WoWForeverGuildeDB.settings.showDeaths = False
+        g.WoWForeverGuildeDB.settings.showKills = False
         g._ADVANCE(120)
         receive(
             lua,
@@ -1671,10 +1728,16 @@ class TestDurability:
         chat = list(g._CHAT.values())
         g.SlashCmdList.WOWFOREVERGUILDE("erreurs")
         printed = list(g._CHAT.values())[len(chat) :]
-        assert any("2 erreur(s) enregistrée(s)" in m for m in printed) and not any("journal" in m for m in printed)
+        assert any("2 erreur(s) enregistrée(s)" in m for m in printed) and not any(
+            "journal" in m for m in printed
+        )
         # Un nouveau relevé chasse le plus ancien de sa sorte, pas une erreur.
         g._NS.Store.LogReport("vh", "journal 51")
-        assert [r.error for r in db.reports.values() if r.where == "vh"] == ["journal 48", "journal 49", "journal 51"]
+        assert [r.error for r in db.reports.values() if r.where == "vh"] == [
+            "journal 48",
+            "journal 49",
+            "journal 51",
+        ]
         assert len(list(db.errors.values())) == 2
         # Le site reçoit tout dans `errors`, les relevés en fin de liste ; liste pleine, les relevés passent quand même.
         for i in range(60):
@@ -2016,41 +2079,27 @@ class TestPositions:
         assert g._NS.Positions.lfg is None and addon_sent(g)[-1].text.endswith(
             "\tAmélioration 0/8/1\t\t" + toc_version()
         )
-        # Liste : section « Cherchent un groupe » en tête, puis les zones (la mienne d'abord), sans les hors-ligne ni moi.
+        # Une ligne par membre connecté autre que moi. Activité prioritaire et détails au survol.
         g.SlashCmdList.WOWFOREVERGUILDE("qui")
         frame = g.WoWForeverGuildeRoster
         assert frame.shown is True and g._ROSTER_REQUESTED == 1
-        lines = [line.text for line in list(g._NS.RosterUI.Lines().values())]
-        assert lines[0].startswith("|cffffd100Cherchent un groupe|r")
-        assert "Jaina Portvaillant" in lines[1] and "Stratholme" in lines[1]
-        assert lines[2].startswith("|cffffd100Forêt d'Elwynn|r |cff9a9a9a(1)|r")
-        assert "Hurlevent" in lines[3] and "Givre 0/31/20" in lines[3]
-        assert lines[4].startswith("|cffffd100Marais des Chagrins|r") and "Uther" in lines[5]
-        assert len(lines) == 6 and not any("Absent" in line or "Thrall" in line for line in lines)
-        # En colonnes : nom, niveau, sous-zone, puis ce que la position partagée ajoute ; un titre de groupe n'a
-        # que son texte.
-        entries = list(g._NS.RosterUI.Lines().values())
-        assert entries[0].cells is None and entries[2].cells is None
-        name, level, place, info = list(entries[3].cells.values())
-        assert "Jaina Portvaillant" in name and "60" in level and "Hurlevent" in place
-        assert "Givre 0/31/20" in info and "Stratholme" in info
-        assert [h.text for h in g.WoWForeverGuildeRoster.columnHeaders.values()] == [
-            "Nom",
-            "Niv.",
-            "Lieu",
-            "Talents, groupe, alerte",
-        ]
-        # Ma zone seulement.
-        lua.execute("WoWForeverGuildeDB.settings.rosterMyZone = true")
-        lines = [line.text for line in list(g._NS.RosterUI.Lines().values())]
-        assert len(lines) == 4 and not any("Uther" in line for line in lines)
+        entries, total, looking = g._NS.RosterUI.Lines()
+        assert (len(entries), total, looking) == (2, 2, 1)
+        name, level, place, info = list(entries[1].cells.values())
+        assert "Jaina Portvaillant" in name and "60" in level and "Forêt d'Elwynn" in place
+        assert "Stratholme" in info and entries[1].member.peer.spec == "Givre 0/31/20"
+        assert entries[2].member.name == "Uther"
+        assert [h.text for h in frame.columnHeaders.values()] == ["Nom", "Niv.", "Zone", "Activité"]
+        frame.myZone.scripts.OnClick()
+        entries, total, looking = g._NS.RosterUI.Lines()
+        assert len(entries) == 1 and entries[1].member.name == "Jaina Portvaillant"
         # Clic sur Uther (sans addon) : menu avec son nom de roster pour inviter.
         lua.execute("WoWForeverGuildeDB.settings.rosterMyZone = false")
         g._NS.RosterUI.Render()
         rows = [
             r for r in list(g._FRAMES.values()) if getattr(r, "member", None) and r.member.name == "Uther"
         ]
-        assert "Uther" in rows[0].cells[1].text and rows[0].text.text == ""
+        assert "Uther" in rows[0].cells[1].text
         rows[0].scripts.OnClick(rows[0])
         menu = g.WoWForeverGuildeMenu
         assert (
@@ -2058,6 +2107,102 @@ class TestPositions:
             and menu.rows[1].invite.peer.sender == "Uther-Forever"
             and menu.rows[2].invite.shown is False
         )
+
+    def test_search_keeps_unsent_draft_private_and_checks_the_game_response(self):
+        lua = boot()
+        g = lua.globals()
+        login(lua)
+        mf = g.SlashCmdList.WOWFOREVERGUILDE
+        pos = g._NS.Positions
+        mf("qui")
+        panel = g.WoWForeverGuildeRoster
+        mf("lfg Maraudon")
+        assert pos.lfg is None and "Aucune guilde" in panel.lfgHint.text
+        g._GUILD = True
+        pos.SetSharing(False)
+        panel.lfg.text = "Stratholme"
+        panel.lfg.scripts.OnTextChanged(panel.lfg, True)
+        panel.lfg.scripts.OnEnterPressed(panel.lfg)
+        assert "privé" in panel.lfgHint.text and not panel.publish.enabled
+        pos.SetSharing(True)
+        assert "Stratholme" not in addon_sent(g)[-1].text and pos.lfg is None
+        lua.execute(
+            "_SEND = C_ChatInfo.SendAddonMessage; C_ChatInfo.SendAddonMessage = function() return 7 end"
+        )
+        mf("lfg Stratholme")
+        assert "refusé" in panel.lfgHint.text and pos.lfg is None
+        lua.execute("C_ChatInfo.SendAddonMessage = _SEND")
+        pos.Broadcast(True)
+        assert "Stratholme" not in addon_sent(g)[-1].text
+        panel.publish.scripts.OnClick()
+        assert pos.lfg == "Stratholme" and panel.publish.text == "Retirer"
+        assert "Stratholme" in addon_sent(g)[-1].text
+        lua.execute("C_ChatInfo.SendAddonMessage = function() return 7 end")
+        panel.publish.scripts.OnClick()
+        assert pos.lfg is None and "Retrait non transmis" in panel.lfgHint.text
+        assert "Stratholme" not in pos.Encode(g._NS.char, 1429, 0.5, 0.5)
+        assert not list(g.WoWForeverGuildeDB.errors.values())
+
+    def test_zone_and_search_filters_intersect_without_duplicates(self):
+        lua = boot()
+        g = lua.globals()
+        g._GUILD = True
+        login(lua)
+        lua.execute(FAKE_PINS)
+        receive(lua, JAINA + "\tMaraudon")
+        other = JAINA.replace("00JAI", "00UTH").replace("Jaina", "Uther").replace("1429", "1431")
+        receive(lua, other.replace("Forêt d'Elwynn", "Marais des Chagrins") + "\tZul’Farrak", "Uther-Forever")
+        g.SlashCmdList.WOWFOREVERGUILDE("qui")
+        panel = g.WoWForeverGuildeRoster
+        panel.searching.scripts.OnClick()
+        lines, total, count = g._NS.RosterUI.Lines()
+        assert (len(lines), total, count) == (2, 2, 2)
+        panel.myZone.scripts.OnClick()
+        lines, total, count = g._NS.RosterUI.Lines()
+        assert (len(lines), total, count) == (1, 2, 1)
+        assert lines[1].member.name == "Jaina Portvaillant"
+        receive(lua, JAINA)
+        g._ADVANCE(3)
+        assert panel.empty.shown and "filtres" in panel.empty.text
+        assert not list(g.WoWForeverGuildeDB.errors.values())
+
+    def test_five_concurrent_kills_do_not_delay_a_local_call_or_change_the_toast_queue(self):
+        lua = boot()
+        g = lua.globals()
+        g._GUILD = True
+        login(lua)
+        lua.execute(FAKE_PINS)
+        g.SlashCmdList.WOWFOREVERGUILDE("qui")
+        panel = g.WoWForeverGuildeRoster
+        panel.sos.scripts.OnClick()
+        assert not panel.sos.enabled and "60 s" in panel.sos.text
+        for i in range(5):
+            hunters = lua.table_from([lua.table(name="Melo")])
+            g._NS.UI.ShowKill(f"Rival{i}", hunters, f"Victoire {i}", "Féralas", str(i), False, False)
+        normal = g.WoWForeverGuildeDeath
+        sounds = len(g._SOUNDS)
+        message = JAINA.replace("\tGivre 0/31/20", "\tRival\tWARRIOR").replace("P\t1", "G\t1")
+        receive(lua, message)
+        alert = g.WoWForeverGuildeAlert
+        assert alert.shown and "Jaina" in alert.text.text and len(g._SOUNDS) == sounds + 1
+        assert panel.alert.shown and normal.text.text == "Victoire 0"
+        panel.alert.whisper.scripts.OnClick()
+        assert g._OPEN_CHAT == "/w Jaina-Forever "
+        receive(lua, message.replace("00JAI", "00UTH").replace("Jaina", "Uther"), "Uther-Forever")
+        assert "+1" in alert.header.text and "Uther" in alert.text.text
+        for i in range(1, 5):
+            g._ADVANCE(4)
+            assert normal.text.text == f"Victoire {i}"
+        assert not alert.shown
+        g._ADVANCE(44)
+        g._NS.RosterUI.Tick()
+        assert panel.sos.enabled
+        g._ADVANCE(61)
+        g._NS.RosterUI.Tick()
+        assert not panel.alert.shown and not any(
+            "Rival" in r.cells[4].text for r in g._FRAMES.values() if r.member
+        )
+        assert not list(g.WoWForeverGuildeDB.errors.values())
 
     def test_sos_is_manual_only_and_alerts_members_nearby(self):
         lua = boot()
@@ -2103,14 +2248,9 @@ class TestPositions:
         receive(lua, JAINA.replace("\tGivre 0/31/20", "\tGarrosh\tWARRIOR").replace("P\t1", "G\t1"))
         peer = g._NS.Positions.peers["Player-1-00000JAI"]
         assert peer.alert.attacker == "Garrosh" and peer.alert["class"] == "WARRIOR"
-        toast = g.WoWForeverGuildeDeath
-        assert (
-            toast.shown is True
-            and "Jaina" in toast.text.text
-            and "Garrosh" in toast.text.text
-            and toast.header.text
-            == "|TInterface\\Icons\\Ability_DualWield:14|t Appel à l'aide |TInterface\\Icons\\Ability_DualWield:14|t"
-        )
+        toast = g.WoWForeverGuildeAlert
+        assert toast.shown is True and "Jaina" in toast.text.text and "Garrosh" in toast.text.text
+        assert toast.header.text == "Appel à l’aide"
         assert len(list(g._SOUNDS.values())) == sounds + 1
         ((icon, _),) = list(g._PINS.added.items())
         assert list(icon.ring.color.values()) == [1, 0.15, 0.15]
@@ -2249,6 +2389,7 @@ _NS.MapUI.UsePins(lib)
         receive(lua, JAINA.replace("1429", "9999"))
         assert list(g._PINS.added.items()) == []
         # Recherche de groupe accentuée : coupée sur une frontière UTF-8, ligne valide et ≤ 255 octets.
+        g._GUILD = True
         g._NS.Positions.SetLFG("é" * 70)
         assert g._NS.Positions.lfg == "é" * 40
         line = g._NS.Positions.Encode(g._NS.char, 1429, 0.5, 0.5)
@@ -2713,24 +2854,24 @@ class TestWanted:
         assert g.WoWForeverGuildeWanted.shown is True
         rows = list(g._NS.WantedUI.Lines().values())
         assert (
-            len(rows) == 2
-            and "Garrosh Hurlenfer" in rows[1].text
-            and "prime de 2 points" in rows[1].text
-            and "Jaina" in rows[1].text
+            len(rows) == 1
+            and "Garrosh Hurlenfer" in rows[0].text
+            and "prime de 2 points" in rows[0].text
+            and "Jaina" in rows[0].text
         )
-        # En colonnes : tête mise à prix, classe, prime, kills de la guilde, dernier fait, âge.
-        assert rows[0].cells is None
-        name, _, prime, killed, last, when = list(rows[1].cells.values())
+        name, _, prime, killed, last, when = list(rows[0].cells.values())
         assert "Garrosh Hurlenfer" in name and "2 points" in prime and killed == ""
         assert "a tué" in last and "Jaina" in last and "Durotar" in last and when != ""
         assert [h.text for h in g.WoWForeverGuildeWanted.columnHeaders.values()] == [
             "Tête mise à prix",
-            "Classe",
-            "Prime",
-            "Abattu",
+            "Points",
             "Dernier fait",
-            "Quand",
         ]
+        row = next(f for f in g._FRAMES.values() if f.post and f.entry)
+        row.post.scripts.OnClick()
+        form = g.WoWForeverGuildeBounties
+        assert g._NS.UI.Shown("bounties") and form.editor.shown and form.name.text == "Garrosh Hurlenfer"
+        assert form.gold.focused and form.kills.text == "1" and popup(g) is None
         # Cinq minutes plus tard la tête de mort a disparu ; la prime, elle, reste.
         g._ADVANCE(301)
         assert list(g._PINS.added.items()) == [] and entry.points == 2
@@ -3281,15 +3422,15 @@ class TestWantedKills:
             "|cff0070ddNazgrel|r" in toast.text.text and "|cff69ccf0Jaina Portvaillant|r" in toast.text.text
         )
         assert len(wanted_sent(g, "H")) == 1  # je ne relaie rien
-        # « Afficher les morts des autres » décoché : pas de popup.
-        g.WoWForeverGuildeDB.settings.showDeaths = False
+        # Les victoires disposent de leur propre réglage.
+        g.WoWForeverGuildeDB.settings.showKills = False
         toast.shown = False
         receive(
             lua,
             f"H	1	Player-1-00000JAI	Jaina Portvaillant	MAGE	Rexxar	{g._CLOCK.now}	Durotar		",
         )
         assert toast.shown is False
-        g.WoWForeverGuildeDB.settings.showDeaths = True
+        g.WoWForeverGuildeDB.settings.showKills = True
         # En champ de bataille : le kill compte, mais ni popup ni message.
         lua.execute('_INSTANCE = "pvp"')
         g._FIRE(
@@ -4073,9 +4214,9 @@ class TestWantedKills:
         assert (garrosh.points, garrosh.kills, garrosh.last.kind, garrosh.last.x) == (4, 2, "seen", 0.5)
         rows = list(g._NS.WantedUI.Lines().values())
         assert (
-            "prime de 4 points" in rows[1].text
-            and "abattu 2 fois" in rows[1].text
-            and "vu pour la dernière fois" in rows[1].text
+            "prime de 4 points" in rows[0].text
+            and "abattu 2 fois" in rows[0].text
+            and "vu pour la dernière fois" in rows[0].text
         )
         # Résumé long : découpé en lignes de 255 octets au plus, toutes décodables.
         lua.execute(
@@ -4382,7 +4523,14 @@ class TestTrades:
         g._FIRE("COMMODITY_PURCHASE_FAILED")
         g._FIRE("COMMODITY_PURCHASE_SUCCEEDED")
         _, bulk = self.trades(g)
-        assert (bulk.k, bulk.src, bulk.item, bulk.qty, bulk.price, bulk.total) == ("buy", "commodity", 2589, 20, 50, 1000)
+        assert (bulk.k, bulk.src, bulk.item, bulk.qty, bulk.price, bulk.total) == (
+            "buy",
+            "commodity",
+            2589,
+            20,
+            50,
+            1000,
+        )
         payload = decode_export(logout_code(lua))
         assert [(t["n"], t["k"], t["item"], t["total"]) for t in payload["trades"]] == [
             (1, "buy", 2589, 500),

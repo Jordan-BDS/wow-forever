@@ -274,9 +274,16 @@ local function newFrame(kind, name)
       "SetWidth", "SetJustifyH", "SetTextColor", "SetShadowOffset", "SetAlpha", "SetMultiLine", "SetAutoFocus", "SetFontObject",
       "SetScrollChild", "SetFocus", "HighlightText", "ClearFocus", "SetChecked", "StartMoving", "StopMovingOrSizing",
       "SetAllPoints", "SetTexture", "SetClampedToScreen", "ClearAllPoints", "SetHeight", "SetMaxLetters", "SetTextInsets",
-      "SetTexCoord", "SetHighlightTexture", "SetWordWrap", "SetFrameLevel", "RegisterForClicks", "SetNumeric" }) do
+      "SetBackdropColor", "SetBackdropBorderColor", "SetNormalFontObject", "SetHighlightFontObject",
+      "SetDisabledFontObject", "SetHitRectInsets", "SetTexCoord", "SetHighlightTexture", "SetWordWrap", "SetFrameLevel", "RegisterForClicks", "SetNumeric" }) do
     f[m] = noop
   end
+  function f:GetStringHeight() return 14 end
+  function f:SetVerticalScroll(y) self.scrollY = y end
+  function f:SetSize(w, h) self.width, self.height = w, h end
+  function f:SetFocus() self.focused = true end
+  function f:ClearFocus() self.focused = false end
+  function f:HasFocus() return self.focused == true end
   function f:SetAlpha(a) self.alpha = a end
   -- _PARENT_REFUSED : le jeu refuse de rattacher un cadre à une plaque de nom.
   function f:SetParent(p) if _PARENT_REFUSED and p ~= UIParent then error("SetParent refusé") end self.parent = p end

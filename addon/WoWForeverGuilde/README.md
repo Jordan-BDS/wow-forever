@@ -45,31 +45,35 @@ transporte le code jusqu'au site.
   butin ; `/mf api` montre le dernier sort lu et ce qu'il est devenu, `/mf trace` les butins comptés ou refusés.
 - `Data.lua` : tables de référence à tenir à jour (quêtes d'accès, derniers boss, sorts de récolte).
 - `Samwise.blp` : icône de la guilde (portrait de Samwise Didier, l'ancienne icône « Temp » des clients Classic),
-  en tête des fenêtres et dans la liste des addons (`## IconTexture`).
+  sur la minicarte et dans la liste des addons (`## IconTexture`).
+- `Feralas.tga` regroupe le paysage avec le blason (700 × 64) et vingt pictogrammes (deux rangées de dix
+  cases de 32 × 32 à partir de x = 704). Texture TGA 32 bits non compressée de 1024 × 64. Après une mise à jour
+  à chaud depuis une version antérieure à 0.8.0, le décor attend le prochain lancement du client.
 - `Phrases.lua` : gabarits des popups (avis de décès, victoires honorables, primes encaissées), leur tirage (le
   même chez tous les guildiens pour un même événement :
   la graine vient de ce que porte l'annonce, le mort et l'heure pour un décès, le chasseur au plus petit GUID et
   l'heure de son kill pour une victoire, le prénom de l'ennemi et l'heure pour une prime) et leur remplissage
   (« de » et « à » contractés ou élidés devant le nom, pluriel des kills à plusieurs, majuscules) ; comment écrire
   un gabarit est dit en tête du fichier.
-- `UI.lua` : la fenêtre `/mf` et ses onglets (un seul cadre ; chaque écran déclare le sien avec `UI.AddTab`, son
-  panneau n'est construit qu'à la première ouverture ; position retenue ; à droite du titre, le
-  temps sans sauvegarde et le bouton Sauvegarder). Onglet Historique (`/mf historique`), le premier, sur lequel
-  la fenêtre s'ouvre : les derniers avis de décès, victoires honorables et primes encaissées, le plus récent en
-  haut, avec la phrase et le pied de leur popup ; notés même popups décochés (`db.history`, cent entrées, niveau
-  compte ; un popup corrigé sur place dans la minute corrige son entrée). Onglet Collecte (`/mf collecte`) : personnages du compte, état
-  de la collecte, et le code d'export en seconde vue (`/mf export` ou le bouton). Onglet Réglages
-  (`/mf reglages`) : toutes les cases, en trois groupes (carte et position, morts et popups, site et données),
-  dont le rappel de sauvegarde. Onglet Nouveautés (`/mf nouveautes`) : les notes de version (`ns.CHANGELOG`,
-  dans `Locales/frFR.lua`, à compléter à chaque version : un test refuse une version sans notes), en vert et
-  annoncées à la connexion tant qu'elles ne sont pas lues (`settings.changelogSeen`). Onglet Diagnostic
-  (`/mf diag`) : les lignes de `/mf api` et de `/mf erreurs` dans une zone à copier, boutons Relire, Noter pour le
-  GM et Tracer. Listes en colonnes (`UI.MakeColumnHeaders`, `UI.MakeRow`, `UI.FillRow`) pour Guilde en jeu et
-  Wanted : `Lines()` rend, en plus du texte, une valeur par colonne. Bouton de la minimap, fait à la main (clic :
-  la fenêtre ; clic droit : les réglages ; glissé : il tourne autour de la minimap, angle retenu ; case des
-  réglages pour le retirer). Dialogues (transfert, sauvegarde, mise à jour) dans une fenêtre propre à l'addon, une question à la fois, jamais
-  dans les `StaticPopup` du jeu : les afficher les contamine et le jeu refusait ensuite `CancelLogout()`. Texte flottant des morts. `RosterUI.lua` et `WantedUI.lua` sont les
-  onglets Guilde en jeu (`/mf qui`) et Wanted (`/mf wanted`).
+- `UI.lua` construit les six onglets de `/mf` à la demande dans une fenêtre de 700 × 512. Sa position est
+  mémorisée. Échap la ferme. Le bouton de la minicarte ouvre la fenêtre au clic gauche, les réglages au clic
+  droit et se déplace en le faisant glisser. L’en-tête affiche le temps sans sauvegarde et le bouton sécurisé
+  `/reload`. En combat, saisir la commande dans le chat.
+  - **Historique** (`/mf historique`) s’ouvre par défaut. Filtres par type, âge et détail au survol. Les 100
+    dernières annonces reçues restent dans `db.history`, même quand les popups sont coupés. Une correction dans
+    la minute remplace la même entrée.
+  - **Guilde** (`/mf qui`), **Wanted** (`/mf wanted`) et **Primes** (`/mf primes`) utilisent les listes communes
+    décrites plus bas. Depuis Wanted, « Poser une prime » reprend le nom de l’ennemi.
+  - **Collecte** (`/mf collecte`) affiche les personnages du compte et l’état des lectures du personnage
+    connecté. Le bouton d’inclusion ouvre le réglage individuel. « Export manuel » (`/mf export`) génère
+    et sélectionne le code. L’addon indique la dernière écriture locale, le compagnon gère l’envoi au site.
+  - **Réglages** (`/mf reglages`) regroupe Carte, Alertes, Données, Nouveautés (`/mf nouveautes`) et
+    Diagnostic (`/mf diag`). Alertes sépare ce que l’on affiche, entend et annonce. Le choix des victoires
+    reprend celui des décès lors de la mise à jour. Compléter `ns.CHANGELOG` dans `Locales/frFR.lua` pour
+    chaque version. Un point vert et un message signalent les notes non lues (`settings.changelogSeen`).
+    Diagnostic regroupe les rapports de `/mf api` et `/mf erreurs`, avec copie, relevé pour le GM et trace.
+  Les dialogues de l’addon sont affichés un par un dans leur propre fenêtre. Éviter les `StaticPopup` du jeu,
+  qui empêchaient ensuite le client d’appeler `CancelLogout()`.
 - `Positions.lua`, `MapUI.lua` : partage de position. Case « Partager ma position » (cochée par défaut) : le client
   émet carte, coordonnées, niveau et résumé de talents par message addon (préfixe `WFG`, canal de guilde ; le client
   moderne interdit les canaux de chat aux addons, donc rien ne circule sans guilde) au changement de zone, au déplacement et toutes les 60 s ; les autres
@@ -77,9 +81,10 @@ transporte le code jusqu'au site.
   Survol : nom, niveau, zone, talents, âge ; clic gauche : menu Inviter (ou Suggérer l'invitation quand on n'est
   pas chef) / Chuchoter. Ne pas partager = ne pas voir. Un membre silencieux depuis 3 min disparaît. Points aussi
   sur la minimap (flottant au bord vers les membres proches), réglage à part. Recherche de groupe (`/mf lfg texte`
-  ou le champ de la liste) diffusée avec la position. Appel à l'aide : **manuel seulement** (bouton de l'onglet Guilde en jeu, et
-  dans la liste, ou `/mf sos` ; la cible est nommée si c'est un joueur), jamais automatique pour ne pas spammer en
-  zone contestée ; un envoi par minute ; chez les autres, toast et son dans la même zone, ligne de chat ailleurs,
+  ou le champ de la liste) diffusée avec la position après acceptation de l’envoi par le jeu. Un brouillon
+  reste privé même si le partage est réactivé. Retrait avec le bouton ou `/mf lfg` seul. L’appel à l’aide
+  reste **manuel** (bouton de Guilde ou `/mf sos`). Un envoi par minute avec décompte. Chez les autres,
+  bandeau immédiat et son sur la même carte, indépendants des annonces ordinaires, message de chat ailleurs,
   anneau rouge sur le point 2 min. La ligne « P » porte la version de l'addon (0.6.6) : une version plus récente
   vue chez un guildien donne une ligne de chat puis, hors combat et hors instance, le popup « Recharger (/reload) »,
   une fois par version et par session. Après la 0.6.13 : il faut deux guildiens plus récents (une version de
@@ -126,7 +131,7 @@ transporte le code jusqu'au site.
   en sont le sujet ; le pied dit où), sans son, un seul popup par
   kill (écho et répétition du même chasseur ; un coéquipier qui annonce le même kill dans les 15 s ajoute son nom
   au popup déjà affiché, la phrase passe au pluriel, 5 noms au plus ; le même joueur retué plus tard a son popup,
-  0.6.8 ; un popup reste 4 s au moins, le suivant attend son tour), gouverné par « Afficher les morts des autres » ; si la victime est
+  0.6.8 ; un popup reste 4 s au moins, le suivant attend son tour), gouverné par « Afficher les victoires honorables » ; si la victime est
   recherchée chez celui qui reçoit, c'est une prime encaissée. **Séries de kills** (0.7.2) : un kill à moins de
   18 s du précédent prolonge la série du chasseur (double kill, triple kill, killing spree, dominating, rampage, unstoppable, monster
   kill à 8 et au-delà),
@@ -162,7 +167,8 @@ transporte le code jusqu'au site.
 - `BountiesUI.lua` : onglet « Primes » de `/mf` (`/mf primes`). Clic droit sur le portrait d'un joueur adverse :
   « Ajouter une prime » (et « Prime sur la guilde … ») ouvre l'onglet, le nom rempli. Formulaire (joueur ou guilde adverse, or par
   kill, kills payés au plus, « Ma cible » pour reprendre la cible ou sa guilde) qui passe par la même confirmation
-  que `/mf prime` ; dessous, les primes en cours, un clic sur l'une des miennes l'annule après confirmation.
+  que `/mf prime`. Le plafond est calculé pendant la saisie. « Modifier » conserve le brouillon. Le bouton Annuler
+  demande confirmation pour mes primes posées en jeu. Les primes posées sur le site s’y annulent.
 - `Bounties.lua` : primes posées à la main. Prime de guilde : `/mf prime guilde <or> [kills]` sur la guilde de la
   cible (ou `/mf prime guilde <nom de guilde> <or> [kills]`, `/mf prime annuler guilde [nom]`) ; chaque membre vu
   ou abattu compte, si sa guilde a été lue sur lui (plaque de nom, cible, survol) : le kill exporté (`pk`) et les
@@ -180,9 +186,10 @@ transporte le code jusqu'au site.
   par cible et par quart d'heure (case « Alertes de primes »), pièce d'or sur la plaque de nom à la place de la tête
   de mort. Rien en champ de bataille. Les kills vus (les miens, les « K » et « H » reçus) ferment la prime quand le
   compte est atteint : c'est une estimation, le compte qui fait foi et les dettes sont sur le site (page Primes).
-- `RosterUI.lua` : liste « Guilde en jeu » (`/mf qui`) : membres en ligne par zone d'après le roster de guilde (même
-  sans addon), enrichis des positions reçues ; section « Cherchent un groupe » ; clic → même menu que la carte.
+- `RosterUI.lua` affiche une ligne par autre membre connecté, y compris sans addon. Filtres cumulables « Ma zone »
+  et « En recherche ». Les appels à l’aide passent en tête, puis les recherches, puis ma zone. Un clic ouvre le
+  menu Inviter / Chuchoter de la carte. Le dernier appel actif dispose également d’un raccourci Chuchoter.
 - `Libs/` : LibStub, LibDeflate (export), CallbackHandler-1.0 et HereBeDragons-2.0 (+ Pins) pour la carte ;
   HereBeDragons connaît le client Forever (`WOW_PROJECT_CAMELOT`).
 
-Tests : `cd backend && uv run pytest apps/gamesync/test_addon.py` (environnement WoW simulé, Lua 5.1 via lupa).
+Tests : `cd backend && uv run pytest apps/gamesync/test_addon.py apps/gamesync/test_addon_bounties.py` (environnement WoW simulé, Lua 5.1 via lupa).

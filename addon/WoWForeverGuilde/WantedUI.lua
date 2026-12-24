@@ -7,9 +7,10 @@ local WantedUI = {}
 ns.WantedUI = WantedUI
 local L = ns.L
 
+local UI = ns.UI
+local HEIGHT = 48
 local COLUMNS = {
-  { L.COL_WANTED, 0, 176 }, { L.COL_CLASS, 180, 74 }, { L.COL_PRIME, 258, 62 }, { L.COL_KILLED, 324, 50 },
-  { L.COL_LAST, 378, 186 }, { L.COL_WHEN, 568, 80, "RIGHT" },
+  { L.COL_WANTED, 6, 186 }, { L.WANTED_POINTS, 196, 82 }, { L.COL_LAST, 281, 228 },
 }
 local frame
 local rows = {}
@@ -64,7 +65,18 @@ end
 local function row(i)
   local r = rows[i]
   if not r then
-    r = ns.UI.MakeRow(frame.content, COLUMNS, i)
+    r = UI.MakeRow(frame.content, COLUMNS, i, HEIGHT)
+    r.cells[1]:SetPoint("TOPLEFT", 6, -7)
+    r.cells[3]:SetPoint("TOPLEFT", 281, -7)
+    r.class = UI.Label(r, "", 25, 26, 168)
+    r.when = UI.Label(r, "", 281, 26, 228)
+    if ns.BountiesUI then
+      r.post = UI.MakeButton(r, L.WANTED_POST, 130)
+      r.post:SetPoint("RIGHT", -3, 0)
+      r.post:SetScript("OnClick", function()
+        if r.entry then ns.BountiesUI.Prefill(r.entry.name, false) end
+      end)
+    end
     r:SetScript("OnEnter", function(self) if self.entry then ns.MapUI.ShowWantedTooltip(self.entry, self) end end)
     r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     rows[i] = r
@@ -76,8 +88,6 @@ end
 function WantedUI.Lines()
   local list = ns.Wanted.Sorted()
   local lines = {}
-  if #list == 0 then return lines end
-  lines[#lines + 1] = { text = "|cffffd100" .. L.WANTED_SECTION .. "|r |cff9a9a9a(" .. #list .. ")|r" }
   for _, entry in ipairs(list) do lines[#lines + 1] = { text = line(entry), entry = entry, cells = cells(entry) } end
   return lines
 end
@@ -87,7 +97,12 @@ function WantedUI.Render()
   local lines = WantedUI.Lines()
   for i, l in ipairs(lines) do
     local r = row(i)
-    ns.UI.FillRow(r, l)
+    local c = l.cells
+    r.cells[1]:SetText(c[1])
+    r.cells[2]:SetText(c[3])
+    r.cells[3]:SetText(c[5])
+    r.class:SetText(c[2])
+    r.when:SetText(c[6] .. (c[4] ~= "" and " · " .. L.COL_KILLED .. " " .. c[4] or ""))
     r.entry = l.entry
     r:Show()
   end
@@ -95,7 +110,8 @@ function WantedUI.Render()
     rows[i]:Hide()
     rows[i].entry = nil
   end
-  frame.content:SetSize(ns.UI.LIST_WIDTH, math.max(#lines, 1) * ns.UI.ROW_HEIGHT)
+  frame.count:SetText(string.format("%s (%d)", L.WANTED_BUTTON, #lines))
+  frame.content:SetSize(UI.LIST_WIDTH, math.max(#lines, 1) * HEIGHT)
   if #lines == 0 then frame.empty:Show() else frame.empty:Hide() end
 end
 
@@ -111,28 +127,17 @@ end
 
 local function build(panel)
   frame = panel
-  frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  frame.hint:SetPoint("TOPLEFT", 16, -46)
-  frame.hint:SetWidth(ns.UI.LIST_WIDTH)
-  frame.hint:SetJustifyH("LEFT")
-  frame.hint:SetText(L.WANTED_HINT)
-  frame.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-  ns.UI.MakeColumnHeaders(frame, COLUMNS, -70)
-  frame.scroll:SetPoint("TOPLEFT", 16, -88)
-  frame.scroll:SetPoint("BOTTOMRIGHT", -36, 16)
-  frame.content = CreateFrame("Frame", nil, frame.scroll)
-  frame.content:SetSize(ns.UI.LIST_WIDTH, ns.UI.ROW_HEIGHT)
-  frame.scroll:SetScrollChild(frame.content)
-  frame.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  frame.empty:SetPoint("TOPLEFT", 20, -94)
-  frame.empty:SetWidth(500)
-  frame.empty:SetJustifyH("LEFT")
-  frame.empty:SetText(L.WANTED_EMPTY)
+  frame.count = UI.Label(frame, "", 16, 10, 655, "GameFontNormalLarge")
+  frame.hint = UI.Label(frame, L.WANTED_DESC, 16, 41, 660, nil, nil, true)
+  UI.MakeColumnHeaders(frame, COLUMNS, -73)
+  UI.ScrollList(frame, 96, 55)
+  frame.empty = UI.Label(frame, L.WANTED_EMPTY, 20, 110, 626, nil, nil, true)
+  UI.Label(frame, L.WANTED_INFO, 16, 373, 653, nil, nil, true)
 end
 
 ns.UI.AddTab({
   key = "wanted", order = 2, label = L.WANTED_BUTTON, name = "WoWForeverGuildeWanted", build = build,
-  show = function() ns.Safe("wanted.render", WantedUI.Render) end,
+  show = WantedUI.Render, refresh = WantedUI.Render,
 })
 
 function WantedUI.Toggle()

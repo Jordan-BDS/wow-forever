@@ -56,7 +56,7 @@ end
 MapUI.Stacked = stacked
 
 local function alerting(peer)
-  return peer.alert ~= nil and peer.alert.at >= ns.now() - ns.Data.ALERT_TTL
+  return ns.Positions.Alerting(peer)
 end
 
 -- --- points --------------------------------------------------------------------------------------------
@@ -201,7 +201,7 @@ local function describe(tooltip, p)
     local attacker = p.alert.attacker ~= "" and ns.ClassColored(p.alert.attacker, p.alert.class) or L.ATTACKER_UNKNOWN
     tooltip:AddLine(string.format(L.ALERT_SHORT, attacker) .. " · " .. ns.UI.Ago(p.alert.at), 1, 0.3, 0.3)
   end
-  tooltip:AddLine(ns.UI.Ago(p.at), 0.6, 0.6, 0.6)
+  if p.at then tooltip:AddLine(ns.UI.Ago(p.at), 0.6, 0.6, 0.6) end
 end
 
 function MapUI.ShowTooltip(peer, owner)
@@ -250,13 +250,7 @@ local function buildMenu()
   menu:SetFrameStrata("TOOLTIP")
   menu:EnableMouse(true)
   if menu.SetClampedToScreen then menu:SetClampedToScreen(true) end
-  if menu.SetBackdrop then
-    menu:SetBackdrop({
-      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
-      insets = { left = 4, right = 4, top = 4, bottom = 4 },
-    })
-  end
+  ns.UI.Surface(menu)
   menu.rows = {}
   for i = 1, MAX_ROWS do
     local row = {}

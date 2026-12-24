@@ -39,6 +39,7 @@ function Store.Init()
   if s.shareTrades == nil then s.shareTrades = true end
   if s.announceDeaths == nil then s.announceDeaths = true end
   if s.showDeaths == nil then s.showDeaths = true end
+  if s.showKills == nil then s.showKills = s.showDeaths end
   if s.soundDeaths == nil then s.soundDeaths = true end
   if s.showLevels == nil then s.showLevels = true end
   if s.announceLevels == nil then s.announceLevels = true end

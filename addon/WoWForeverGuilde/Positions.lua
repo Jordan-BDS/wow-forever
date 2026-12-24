@@ -101,10 +101,10 @@ end
 
 --- Ligne « P » : position, résumé de talents, recherche de groupe, version de l'addon (0.6.6 ; les anciennes
 --- versions ignorent ce champ, les nouvelles s'en servent pour proposer un /reload à qui est en retard).
-function Positions.Encode(char, map, x, y)
+function Positions.Encode(char, map, x, y, proposed)
   local fields = baseFields("P", char, map, x, y)
   fields[12] = field(ns.TalentSummary and ns.TalentSummary() or "")
-  fields[13] = field(Positions.lfg or "")
+  fields[13] = field(proposed or Positions.lfg or "")
   fields[14] = field(ns.VERSION or "")
   return pack(fields)
 end
@@ -164,15 +164,17 @@ local function moved(map, x, y, zone)
   return math.abs(x - last.x) + math.abs(y - last.y) >= ns.Data.POSITION_MOVE_THRESHOLD
 end
 
-local function broadcast(force)
+local function broadcast(force, proposed)
   if not enabled() or not ns.char then return end
   local map, x, y = Positions.Here()
   local zone = (GetZoneText and GetZoneText()) or ""
   local t = ns.now()
   if not (force or moved(map, x, y, zone) or t - last.at >= ns.Data.POSITION_HEARTBEAT) then return end
-  if send(Positions.Encode(ns.char, map, x, y)) then
+  local sent, result = send(Positions.Encode(ns.char, map, x, y, proposed))
+  if sent then
     last.at, last.map, last.x, last.y, last.zone = t, map, x, y, zone
   end
+  return sent, result
 end
 Positions.Broadcast = broadcast
 
@@ -186,21 +188,34 @@ local function scheduleBroadcast()
   end)
 end
 
---- /mf lfg <texte> : recherche de groupe diffusée avec la position ; vide pour retirer.
+-- Un brouillon n'entre jamais dans les envois de position périodiques. L'envoi ponctuel
+-- doit réussir avant de rendre la recherche publique. Un retrait arrête toujours les répétitions.
 function Positions.SetLFG(text)
-  text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
-  Positions.lfg = text ~= "" and cut(text, 80) or nil
-  if enabled() then
-    last.at = 0
-    broadcast(true)
-  end
-  if Positions.lfg then ns.Print(L.LFG_SET, Positions.lfg) else ns.Print(L.LFG_CLEARED) end
-  if ns.RosterUI then ns.RosterUI.Refresh() end
+  local proposed = cut((text or ""):gsub("^%s+", ""):gsub("%s+$", ""), 80)
+  local removing = proposed == ""
+  local sent, why = broadcast(true, proposed)
+  Positions.lfg = sent and not removing and proposed or nil
+  Positions.lfgDraft = proposed
+  local message
+  if sent then
+    message = removing and L.LFG_CLEARED or string.format(L.LFG_SET, proposed)
+  elseif removing then message = L.LFG_REMOVE_ERROR
+  elseif not enabled() then message = L.LFG_PRIVATE
+  elseif why == "pas de guilde" then message = L.LFG_NO_GUILD
+  else message = L.LFG_ERROR end
+  Positions.lfgStatus = sent and not removing and L.LFG_ACTIVE or message
+  ns.Print(message)
+  if ns.RosterUI then ns.RosterUI.Render() end
+  return sent == true, message
 end
 
 -- --- appel à l'aide ----------------------------------------------------------------------------------------
 
 --- Envoie l'appel à l'aide : ma position, et la cible si c'est un joueur. Un envoi par GANK_COOLDOWN s.
+function Positions.SOSRemaining()
+  return math.max(0, math.ceil(ns.Data.GANK_COOLDOWN - (ns.now() - lastSOS)))
+end
+
 function Positions.SOS()
   if not ns.char then return false end
   if not enabled() then
@@ -224,18 +239,42 @@ function Positions.SOS()
     return false
   end
   lastSOS = t
+  if ns.RosterUI then ns.RosterUI.Tick() end
   ns.Print(L.SOS_SENT)
   return true
 end
 
+function Positions.Alerting(peer)
+  return peer and peer.alert and peer.alert.at > ns.now() - ns.Data.ALERT_TTL
+end
+
+-- La liste regroupe tous les appels actifs, le bandeau flottant seulement ceux de ma carte.
+function Positions.LatestAlert(map)
+  local latest, count = nil, 0
+  if ns.db.settings.gankAlerts then
+    for _, peer in pairs(Positions.peers) do
+      if Positions.Alerting(peer) and (not map or peer.map == map) then
+        count = count + 1
+        if not latest or peer.alert.order > latest.alert.order then latest = peer end
+      end
+    end
+  end
+  return latest, count
+end
+
+function Positions.AlertText(peer)
+  local attacker = peer.alert.attacker ~= "" and ns.ClassColored(peer.alert.attacker, peer.alert.class) or L.ATTACKER_UNKNOWN
+  return string.format(L.ALERT_TEXT, ns.ClassColored(peer.name, peer.class), attacker)
+end
+
+local alertOrder = 0
 local function announceAlert(peer)
   if not ns.db.settings.gankAlerts then
     ns.Trace("appel de %s ignoré : « Me prévenir quand un membre appelle à l'aide » décoché", peer.name or "?")
     return
   end
-  local attacker = peer.alert.attacker ~= "" and ns.ClassColored(peer.alert.attacker, peer.alert.class) or L.ATTACKER_UNKNOWN
   local place = Positions.Where(peer)
-  local text = string.format(L.ALERT_TEXT, ns.ClassColored(peer.name, peer.class), attacker)
+  local text = Positions.AlertText(peer)
   ns.Print(L.ALERT_CHAT, text, place ~= "" and place or L.WHERE_UNKNOWN)
   local myMap = Positions.Here()
   if myMap and peer.map == myMap and ns.UI and ns.UI.ShowAlert then
@@ -299,14 +338,18 @@ local function onAddonMessage(prefix, text, channel, sender)
   peer.sender = type(sender) == "string" and sender ~= "" and sender or msg.name
   peer.at = ns.now()
   if msg.kind == "G" then
-    peer.alert = { at = peer.at, attacker = msg.attacker or "", class = msg.attackerClass or "" }
+    alertOrder = alertOrder + 1
+    peer.alert = { at = peer.at, order = alertOrder, attacker = msg.attacker or "", class = msg.attackerClass or "" }
   else
     peer.spec, peer.lfg = msg.spec, msg.lfg
   end
   Positions.peers[msg.guid] = peer
   if ns.MapUI then ns.MapUI.Update(peer) end
   if ns.RosterUI then ns.RosterUI.Refresh() end
-  if msg.kind == "G" then announceAlert(peer) end
+  if msg.kind == "G" then
+    announceAlert(peer)
+    if ns.RosterUI then ns.RosterUI.Render() end
+  end
   if msg.kind == "P" and msg.version ~= "" and ns.NoticeVersion then ns.Safe("upgrade.notice", ns.NoticeVersion, msg.version, msg.guid) end
 end
 
@@ -315,8 +358,9 @@ local function prune()
   for guid, peer in pairs(Positions.peers) do
     if (peer.at or 0) < now - ns.Data.POSITION_TTL then
       Positions.Forget(guid)
-    elseif peer.alert and peer.alert.at < now - ns.Data.ALERT_TTL then
+    elseif peer.alert and not Positions.Alerting(peer) then
       peer.alert = nil
+      if ns.RosterUI then ns.RosterUI.Refresh() end
       if ns.MapUI then ns.MapUI.Update(peer) end
     end
   end
@@ -332,12 +376,15 @@ function Positions.SetSharing(on)
   on = on and true or false
   if ns.db.settings.sharePosition == on then return end
   ns.db.settings.sharePosition = on
+  Positions.lfgStatus = nil
   if on then
     registerPrefix()
     last.at = 0
     broadcast(true)
     ns.Print(L.POSITION_ON)
   else
+    Positions.lfg = nil
+    if ns.UI then ns.UI.HideAlert() end
     if ns.char then send(Positions.EncodeLeave(ns.char)) end
     Positions.ForgetAll()
     ns.Print(L.POSITION_OFF)

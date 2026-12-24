@@ -841,7 +841,7 @@ local function announceHonor(victim, victimClass, by, byClass, zone, sub, guid, 
       local phrase = Wanted.KillPhrase(shownName, popup.class, hunters, popup.template)
       -- Hors de sa fenêtre, le popup a fait son temps : on le corrige s'il est encore là, sans le rejouer.
       -- Popup décoché : le kill est quand même noté dans l'historique de /mf.
-      ns.UI.ShowKill(shownName, hunters, phrase, popup.place, popup.id, popup ~= recent, not ns.db.settings.showDeaths)
+      ns.UI.ShowKill(shownName, hunters, phrase, popup.place, popup.id, popup ~= recent, not ns.db.settings.showKills)
     end
     return false, named
   end
@@ -854,7 +854,7 @@ local function announceHonor(victim, victimClass, by, byClass, zone, sub, guid, 
   popup.hunters, popup.class, popup.place, popup.template = hunters, victimClass, place, template
   popup.seedGuid = seed and guid or nil
   if ns.UI and ns.UI.ShowKill then
-    ns.UI.ShowKill(shownName, popup.hunters, phrase, place, popup.id, false, not ns.db.settings.showDeaths)
+    ns.UI.ShowKill(shownName, popup.hunters, phrase, place, popup.id, false, not ns.db.settings.showKills)
   end
   return true
 end
@@ -1161,7 +1161,7 @@ local function onAddonMessage(prefix, text, channel, sender)
     else
       ok, err = pcall(announceHonor, msg.name, msg.class, msg.by, msg.byClass, msg.zone, msg.sub, msg.guid, msg.t)
       logKill("reçu H de %s : %s → %s", tostring(msg.by), msg.name,
-        (ok and err) and (ns.db.settings.showDeaths and "popup" or "popup décoché") or "déjà annoncé")
+        (ok and err) and (ns.db.settings.showKills and "popup" or "popup décoché") or "déjà annoncé")
     end
     if not ok then ns.Store.LogError("wanted.honor", err) end
   elseif kind == "W" then

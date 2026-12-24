@@ -1,9 +1,5 @@
--- Onglet « Primes » de la fenêtre /mf (/mf primes) : poser une prime sans taper de commande, et voir celles en
--- cours. En haut le formulaire : joueur adverse (ou guilde, case cochée), or par kill, kills payés au plus ;
--- « Ma cible » reprend le nom de la cible (ou de sa guilde). « Poser la prime » passe par la même confirmation que
--- `/mf prime`. En dessous les primes en cours, les plus fortes d'abord ; un clic sur l'une des miennes l'annule,
--- après confirmation.
---
+-- Primes manuelles. Liste et formulaire escamotable, également accessible depuis Wanted.
+-- L'annulation utilise un bouton dédié et la confirmation de l'addon.
 -- Clic droit sur le portrait d'un joueur adverse (cible, focus) : « Ajouter une prime » ouvre cet onglet, le nom
 -- rempli ; « Prime sur la guilde … » fait de même pour sa guilde. L'entrée passe par le menu du jeu
 -- (`Menu.ModifyMenu`), ou par l'ancien (`UnitPopup_ShowMenu`) si le client n'a que celui-là.
@@ -13,11 +9,11 @@ local BountiesUI = {}
 ns.BountiesUI = BountiesUI
 local L = ns.L
 
+local UI = ns.UI
 local COLUMNS = {
-  { L.BOUNTY_COL_TARGET, 0, 196 }, { L.BOUNTY_COL_REWARD, 200, 150 }, { L.BOUNTY_COL_BY, 354, 130 },
-  { L.BOUNTY_COL_SEEN, 488, 100 }, { "", 592, 56, "RIGHT" },
+  { L.BOUNTY_COL_TARGET, 6, 157 }, { L.BOUNTY_COL_REWARD, 171, 184 }, { L.BOUNTY_COL_BY, 361, 105 },
+  { L.BOUNTY_COL_SEEN, 474, 78, "RIGHT" },
 }
-local LIST_TOP = 196
 local frame
 local rows = {}
 local pending = false
@@ -35,7 +31,6 @@ local function cells(entry)
     "|cffffd100" .. ns.Bounties.Reward(entry) .. "|r",
     ns.ClassColored(entry.by or "?", entry.byClass),
     seen,
-    ns.Bounties.IsMine(entry) and entry.guid and L.BOUNTY_ROW_CANCEL or "",
   }
 end
 
@@ -46,13 +41,20 @@ function BountiesUI.Lines()
   return lines
 end
 
---- Clic sur une ligne : annuler ma prime, après confirmation.
+--- Le bouton d'annulation n'existe que pour mes propres primes en jeu.
 local function askCancel(entry)
   if not (entry and ns.Bounties.Open(entry) and ns.Bounties.IsMine(entry) and entry.guid) then return end
   ns.UI.Dialogs.WFG_BOUNTY_CANCEL = ns.UI.Dialogs.WFG_BOUNTY_CANCEL or {
     button1 = L.BOUNTY_CANCEL_YES,
     button2 = L.BOUNTY_CANCEL_NO,
-    OnAccept = function(_, data) ns.Bounties.CancelEntry(data.entry) end,
+    OnAccept = function(_, data)
+      local ok, message = ns.Bounties.CancelEntry(data.entry)
+      if ok then
+        frame.status:SetText(message)
+        frame.status:SetTextColor(1, .82, .48)
+        BountiesUI.Render()
+      end
+    end,
   }
   ns.UI.ShowDialog("WFG_BOUNTY_CANCEL", string.format(L.BOUNTY_CANCEL_ASK, ns.Bounties.Label(entry)), { entry = entry })
 end
@@ -61,12 +63,15 @@ local function row(i)
   local r = rows[i]
   if not r then
     r = ns.UI.MakeRow(frame.content, COLUMNS, i)
-    r:SetScript("OnClick", function(self) askCancel(self.entry) end)
+    r.cancel = UI.MakeButton(r, L.BOUNTY_CANCEL, 84, "danger")
+    r.cancel:SetPoint("RIGHT", -4, 0)
+    r.cancel:SetScript("OnClick", function() askCancel(r.entry) end)
+    r.site = UI.Label(r, L.BOUNTY_MINE_SITE, 558, 9, 86, nil, "RIGHT")
     r:SetScript("OnEnter", function(self)
       if not (self.entry and GameTooltip) then return end
       ns.MapUI.ShowBountyTooltip(self.entry, self)
-      if ns.Bounties.IsMine(self.entry) and self.entry.guid then
-        GameTooltip:AddLine(L.BOUNTY_ROW_CANCEL_TIP, 1, 0.4, 0.4)
+      if ns.Bounties.IsMine(self.entry) and not self.entry.guid then
+        GameTooltip:AddLine(string.format(L.BOUNTY_CANCEL_SITE, ns.Bounties.Label(self.entry)), 1, .8, .5, true)
         GameTooltip:Show()
       end
     end)
@@ -83,6 +88,9 @@ function BountiesUI.Render()
     local r = row(i)
     ns.UI.FillRow(r, l)
     r.entry = l.entry
+    local mine = ns.Bounties.IsMine(l.entry)
+    if mine and l.entry.guid then r.cancel:Show() else r.cancel:Hide() end
+    if mine and not l.entry.guid then r.site:Show() else r.site:Hide() end
     r:Show()
   end
   for i = #lines + 1, #rows do
@@ -120,25 +128,57 @@ local function fromTarget()
   say("")
 end
 
---- « Poser la prime » : la même demande que `/mf prime`, confirmation comprise.
+local function preview()
+  local gold = tonumber(frame.gold:GetText())
+  local count = trim(frame.kills:GetText())
+  local max = count == "" and 1 or tonumber(count)
+  local ok = gold and gold >= 1 and gold <= ns.Data.BOUNTY_MAX_GOLD
+    and max and max >= 1 and max <= ns.Data.BOUNTY_MAX_KILLS
+  frame.total:SetText(ok and string.format(L.BOUNTY_TOTAL, gold, max, gold * max) or "")
+end
+
+local function toggleEditor(open)
+  frame.editing = open
+  if open then frame.editor:Show() else frame.editor:Hide() end
+  if open or not UI.HasArt then frame.plus:Hide() else frame.plus:Show() end
+  frame.edit:SetText(open and L.BOUNTY_CLOSE or L.BOUNTY_FORM_POST)
+  local top = open and 223 or 86
+  frame.bar:SetPoint("TOPLEFT", 16, -(top - 23))
+  frame.scroll:SetPoint("TOPLEFT", 16, -top)
+  frame.empty:SetPoint("TOPLEFT", 22, -top - 8)
+  frame.status:SetPoint("TOPLEFT", 16, open and -178 or -40)
+end
+
+-- La fenêtre de confirmation peut attendre derrière une autre question. Le brouillon
+-- reste intact jusqu'à la création effective, y compris quand on choisit « Modifier ».
+local function done(entry, message)
+  frame.pending = false
+  for _, control in ipairs(frame.inputs) do control:SetEnabled(true) end
+  if entry then
+    frame.name:SetText("")
+    frame.gold:SetText("")
+    frame.kills:SetText("1")
+    toggleEditor(false)
+    BountiesUI.Render()
+  end
+  say(message, not entry)
+  preview()
+end
+
 local function submit()
+  if frame.pending then return end
   local name = trim(frame.name:GetText())
   if name == "" then return say(L.BOUNTY_FORM_NO_NAME, true) end
   local gold, max = tonumber(trim(frame.gold:GetText())), tonumber(trim(frame.kills:GetText()))
   if trim(frame.kills:GetText()) == "" then max = 1 end
-  local asked, why = ns.Bounties.Ask(name, gold, max or 0, isGuild() and "g" or nil)
+  local asked, why = ns.Bounties.Ask(name, gold, max or 0, isGuild() and "g" or nil, done)
   if not asked then return say(why, true) end
+  frame.pending = true
+  for _, control in ipairs(frame.inputs) do control:SetEnabled(false) end
+  frame.name:ClearFocus()
+  frame.gold:ClearFocus()
+  frame.kills:ClearFocus()
   say(L.BOUNTY_FORM_ASKED)
-  frame.name:SetText("")
-  frame.gold:SetText("")
-  frame.kills:SetText("1")
-end
-
-local function label(parent, text, x, y)
-  local s = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  s:SetPoint("TOPLEFT", x, y)
-  s:SetText(text)
-  return s
 end
 
 local function input(parent, x, y, width, numeric, letters)
@@ -158,55 +198,56 @@ end
 
 local function build(panel)
   frame = panel
-  frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  frame.hint:SetPoint("TOPLEFT", 16, -46)
-  frame.hint:SetWidth(ns.UI.LIST_WIDTH)
-  frame.hint:SetJustifyH("LEFT")
-  frame.hint:SetText(L.BOUNTY_TAB_HINT)
-
-  -- Le formulaire : une ligne de champs, la case « guilde » et les boutons dessous.
-  frame.nameLabel = label(frame, L.BOUNTY_FORM_NAME, 16, -80)
-  frame.name = input(frame, 22, -96, 220, false, 64)
-  frame.target = ns.UI.MakeButton(frame, L.BOUNTY_FORM_TARGET, 90)
-  frame.target:SetPoint("TOPLEFT", 250, -94)
+  UI.Label(frame, L.BOUNTY_OPEN, 16, 10, 394, "GameFontNormalLarge")
+  frame.edit = UI.MakeButton(panel, L.BOUNTY_FORM_POST, 188, "primary")
+  frame.edit:SetPoint("TOPRIGHT", -16, -7)
+  frame.plus = UI.Icon(frame.edit, "plus", 10, 5, 16)
+  frame.edit:SetScript("OnClick", function()
+    toggleEditor(not frame.editing)
+    if frame.editing then frame.name:SetFocus() end
+  end)
+  frame.status = UI.Label(panel, "", 16, 40, 660)
+  frame.editor = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+  local editor = frame.editor
+  editor:SetSize(666, 130)
+  editor:SetPoint("TOPLEFT", 16, -42)
+  UI.Surface(editor, { .05, .08, .09 })
+  frame.nameLabel = UI.Label(editor, L.BOUNTY_FORM_NAME, 12, 10, 220, "GameFontNormalSmall")
+  frame.name = input(editor, 18, -30, 230, false, 64)
+  frame.target = UI.MakeButton(editor, L.BOUNTY_FORM_TARGET, 96)
+  frame.target:SetPoint("TOPLEFT", 264, -27)
   frame.target:SetScript("OnClick", function() ns.Safe("bounties.form", fromTarget) end)
-  label(frame, L.BOUNTY_FORM_GOLD, 356, -80)
-  frame.gold = input(frame, 362, -96, 80, true, 6)
-  label(frame, L.BOUNTY_FORM_KILLS, 466, -80)
-  frame.kills = input(frame, 472, -96, 60, true, 3)
+  UI.Label(editor, L.BOUNTY_FORM_GOLD, 390, 10, 100, "GameFontNormalSmall")
+  frame.gold = input(editor, 396, -30, 84, true, 6)
+  UI.Label(editor, L.BOUNTY_FORM_KILLS, 506, 10, 154, "GameFontNormalSmall")
+  frame.kills = input(editor, 512, -30, 84, true, 3)
   frame.kills:SetText("1")
   frame.name:SetScript("OnTabPressed", function() frame.gold:SetFocus() end)
   frame.gold:SetScript("OnTabPressed", function() frame.kills:SetFocus() end)
   frame.kills:SetScript("OnTabPressed", function() frame.name:SetFocus() end)
-
-  frame.guild = ns.UI.MakeCheck(frame, L.BOUNTY_FORM_GUILD, function() return isGuild() end, function(on)
+  frame.guild = UI.MakeCheck(editor, L.BOUNTY_FORM_GUILD, isGuild, function(on)
     frame.nameLabel:SetText(on and L.BOUNTY_FORM_GUILD_NAME or L.BOUNTY_FORM_NAME)
+    frame.name:SetText("")
+    say("")
   end)
-  frame.guild:SetPoint("TOPLEFT", 14, -124)
-  frame.post = ns.UI.MakeButton(frame, L.BOUNTY_FORM_POST, 150)
-  frame.post:SetPoint("TOPLEFT", 386, -124)
+  frame.guild:SetPoint("TOPLEFT", 9, -61)
+  frame.total = UI.Label(editor, "", 14, 98, 470, "GameFontNormal")
+  frame.gold:SetScript("OnTextChanged", preview)
+  frame.kills:SetScript("OnTextChanged", preview)
+  frame.post = UI.MakeButton(editor, L.BOUNTY_REVIEW, 140, "primary")
+  frame.post:SetPoint("BOTTOMRIGHT", -12, 10)
+  frame.inputs = { frame.post, frame.edit, frame.guild, frame.name, frame.target, frame.gold, frame.kills }
   frame.post:SetScript("OnClick", function() ns.Safe("bounties.form", submit) end)
-  frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  frame.status:SetPoint("TOPLEFT", 16, -154)
-  frame.status:SetWidth(ns.UI.LIST_WIDTH)
-  frame.status:SetJustifyH("LEFT")
-
-  -- Les primes en cours.
-  ns.UI.MakeColumnHeaders(frame, COLUMNS, -(LIST_TOP - 18))
-  frame.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-  frame.scroll:SetPoint("TOPLEFT", 16, -LIST_TOP)
-  frame.scroll:SetPoint("BOTTOMRIGHT", -36, 16)
-  frame.content = CreateFrame("Frame", nil, frame.scroll)
-  frame.content:SetSize(ns.UI.LIST_WIDTH, ns.UI.ROW_HEIGHT)
-  frame.scroll:SetScrollChild(frame.content)
-  frame.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  frame.empty:SetPoint("TOPLEFT", 20, -(LIST_TOP + 6))
-  frame.empty:SetText(L.BOUNTY_TAB_EMPTY)
+  UI.MakeColumnHeaders(frame, COLUMNS, -63)
+  UI.ScrollList(frame, 86, 55)
+  frame.empty = UI.Label(frame, L.BOUNTY_TAB_EMPTY, 22, 94, 626)
+  UI.Label(frame, L.BOUNTY_INFO, 16, 373, 655, nil, nil, true)
+  toggleEditor(false)
 end
 
-ns.UI.AddTab({
+UI.AddTab({
   key = "bounties", order = 2.5, label = L.BOUNTY_TAB, name = "WoWForeverGuildeBounties", build = build,
-  show = function() ns.Safe("bounties.render", BountiesUI.Render) end,
+  show = BountiesUI.Render, refresh = BountiesUI.Render,
 })
 
 function BountiesUI.Frame() return frame end -- tests
@@ -215,11 +256,14 @@ function BountiesUI.Frame() return frame end -- tests
 function BountiesUI.Prefill(name, guild)
   ns.UI.Open("bounties")
   if not frame then return end
+  if frame.pending then return say(L.BOUNTY_PENDING, true) end
+  toggleEditor(true)
   frame.guild:SetChecked(guild and true or false)
   frame.nameLabel:SetText(guild and L.BOUNTY_FORM_GUILD_NAME or L.BOUNTY_FORM_NAME)
   frame.name:SetText(name or "")
   frame.gold:SetText("")
   frame.kills:SetText("1")
+  preview()
   say(L.BOUNTY_FORM_PREFILLED)
   frame.gold:SetFocus()
 end

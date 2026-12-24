@@ -1,7 +1,5 @@
--- Interface : la fenêtre /mf et ses onglets (ici Collecte, Réglages, Nouveautés et Diagnostic ; Guilde et
--- Wanted ont leur fichier. Pas de fichier par onglet pour les nouveaux : le client ne lit la liste des fichiers
--- qu'à son lancement, un onglet ajouté dans un fichier neuf manquerait après une mise à jour suivie d'un /reload),
--- dialogues (transfert, sauvegarde), texte flottant des morts. Sobre : rien ne s'ouvre tout seul hors dialogues.
+-- Fenêtre /mf à six onglets, dialogues et annonces. Les écrans sont construits à la demande.
+-- Conserver les modules existants : le client ne relit le .toc qu’au lancement du jeu.
 local ADDON, ns = ...
 
 local UI = {}
@@ -30,6 +28,108 @@ end
 
 -- --- helpers de construction -------------------------------------------------------------------
 
+-- Une texture paysage de 700 × 64 puis deux rangées de dix icônes blanches de 32 × 32.
+local ART = "Interface\\AddOns\\" .. ADDON .. "\\Feralas"
+UI.HasArt = not ns.VersionNewer("0.8.0", ns.TOC_VERSION)
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local ICONS = { history = 0, roster = 1, wanted = 2, bounties = 3, collect = 4, settings = 5,
+  pin = 6, swords = 7, chat = 8, arrow = 9, check = 10, plus = 11, ice = 12, shield = 13,
+  leaf = 14, bow = 15, flame = 16, star = 17, up = 18, horn = 19 }
+local GOLD, SOFT = { 1, .82, .48 }, { .76, .82, .81 }
+local BORDER, BRASS = { .26, .32, .32 }, { .68, .53, .30 }
+local SURFACE, INSET = { .09, .14, .15 }, { .045, .08, .09 }
+local STYLES = {
+  normal = { { .15, .20, .21 }, { .44, .39, .29 } },
+  primary = { { .37, .24, .10 }, BRASS },
+  danger = { { .36, .13, .11 }, { .68, .34, .23 } },
+  active = { { .23, .19, .12 }, BRASS },
+  quiet = { INSET, BORDER },
+}
+local window, current
+local WINDOW_WIDTH, WINDOW_HEIGHT, PANEL_TOP = 700, 512, 96
+UI.LIST_WIDTH, UI.ROW_HEIGHT = 648, 30
+
+local function surface(f, bg, edge, size)
+  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = size or 1 })
+  f:SetBackdropColor(unpack(bg or SURFACE))
+  f:SetBackdropBorderColor(unpack(edge or BORDER))
+end
+UI.Surface = surface
+
+local function rect(parent, x, y, w, h, color, layer)
+  local t = parent:CreateTexture(nil, layer or "BACKGROUND")
+  t:SetPoint("TOPLEFT", x, -y)
+  t:SetSize(w, h)
+  t:SetTexture(WHITE)
+  t:SetVertexColor(unpack(color))
+  return t
+end
+UI.Rect = rect
+
+function UI.SetIcon(t, key, tint)
+  if not UI.HasArt then t:Hide() return end
+  local i = ICONS[key]
+  local u, v = 704 + (i % 10) * 32, math.floor(i / 10) * 32
+  t:SetTexture(ART)
+  t:SetTexCoord((u + 1) / 1024, (u + 31) / 1024, (v + 1) / 64, (v + 31) / 64)
+  t:SetVertexColor(unpack(tint or GOLD))
+end
+
+local function icon(parent, key, x, y, size, tint)
+  local t = parent:CreateTexture(nil, "ARTWORK")
+  UI.SetIcon(t, key, tint)
+  t:SetSize(size, size)
+  t:SetPoint("TOPLEFT", x, -y)
+  return t
+end
+UI.Icon = icon
+
+local function label(parent, text, x, y, width, font, align, wrap)
+  local s = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+  s:SetPoint("TOPLEFT", x, -y)
+  s:SetWidth(width)
+  s:SetJustifyH(align or "LEFT")
+  s:SetWordWrap(wrap == true)
+  s:SetText(text or "")
+  return s
+end
+UI.Label = label
+
+local function scrollList(panel, top, bottom)
+  local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 16, -top)
+  scroll:SetPoint("BOTTOMRIGHT", -36, bottom or 16)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(UI.LIST_WIDTH, UI.ROW_HEIGHT)
+  scroll:SetScrollChild(content)
+  panel.scroll, panel.content = scroll, content
+  return content
+end
+UI.ScrollList = scrollList
+
+local function paintButton(b, style)
+  local theme = STYLES[style or "normal"]
+  b:SetBackdropColor(unpack(theme[1]))
+  b:SetBackdropBorderColor(unpack(theme[2]))
+  b:SetNormalFontObject(style == "active" and "GameFontNormal" or "GameFontHighlightSmall")
+  if style == "active" then b.mark:Show() else b.mark:Hide() end
+end
+UI.PaintButton = paintButton
+
+local function makeButton(parent, text, width, style)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+  b:SetSize(width or 160, 26)
+  surface(b)
+  b:SetHighlightFontObject("GameFontNormalSmall")
+  b:SetDisabledFontObject("GameFontDisableSmall")
+  b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  b.mark = rect(b, 2, 23, (width or 160) - 4, 2, GOLD, "ARTWORK")
+  paintButton(b, style)
+  b:SetText(text)
+  return b
+end
+UI.MakeButton = makeButton
+
 local function makeFrame(name, width, height, title)
   local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
   f:SetSize(width, height)
@@ -40,34 +140,27 @@ local function makeFrame(name, width, height, title)
   f:SetScript("OnDragStart", f.StartMoving)
   f:SetScript("OnDragStop", f.StopMovingOrSizing)
   f:SetFrameStrata("DIALOG")
-  if f.SetBackdrop then
-    f:SetBackdrop({
-      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
-      insets = { left = 6, right = 6, top = 6, bottom = 6 },
-    })
+  surface(f, SURFACE, BRASS, 2)
+  f.banner = f:CreateTexture(nil, "ARTWORK")
+  f.banner:SetPoint("TOPLEFT", 3, -3)
+  f.banner:SetSize(width - 6, 55)
+  if UI.HasArt then
+    f.banner:SetTexture(ART)
+    f.banner:SetTexCoord(0, 700 / 1024, 0, 1)
+  else
+    -- Un /reload ne rend pas toujours les nouvelles textures disponibles.
+    f.banner:SetSize(40, 40)
+    f.banner:SetPoint("TOPLEFT", 12, -10)
+    f.banner:SetTexture(ns.Data.ICON)
   end
-  f.icon = f:CreateTexture(nil, "ARTWORK")
-  f.icon:SetSize(26, 26)
-  f.icon:SetPoint("TOPLEFT", 14, -10)
-  f.icon:SetTexture(ns.Data.ICON)
-  f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  f.title:SetPoint("LEFT", f.icon, "RIGHT", 8, 0)
-  f.title:SetText(title)
+  f.title = label(f, title, 64, 20, 185, "GameFontNormalLarge")
+  f.title:SetTextColor(1, .89, .65)
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -4, -4)
   f:Hide()
-  tinsert(UISpecialFrames, name) -- Échap ferme
+  tinsert(UISpecialFrames, name)
   return f
 end
-
-local function makeButton(parent, text, width)
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-  b:SetSize(width or 160, 24)
-  b:SetText(text)
-  return b
-end
-UI.MakeButton = makeButton
 
 -- --- recharger l'interface ---------------------------------------------------------------------------
 --
@@ -147,117 +240,94 @@ local function makeCheck(parent, label, get, set)
 end
 UI.MakeCheck = makeCheck
 
--- Listes en colonnes (Guilde en jeu, Wanted). Une colonne : { titre, x, largeur, alignement }.
-UI.LIST_WIDTH = 648
-UI.ROW_HEIGHT = 18
-
---- Les titres des colonnes, posés à `y` sous le haut du panneau, au-dessus de la zone qui défile.
+-- Listes partagées par les écrans de guilde et de chasse.
 function UI.MakeColumnHeaders(parent, columns, y)
-  parent.columnHeaders = {}
+  local bar = CreateFrame("Frame", nil, parent)
+  bar:SetSize(UI.LIST_WIDTH, 23)
+  bar:SetPoint("TOPLEFT", 16, y)
+  rect(bar, 0, 0, UI.LIST_WIDTH, 23, INSET)
+  parent.bar, parent.columnHeaders = bar, {}
   for i, column in ipairs(columns) do
-    local header = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    header:SetPoint("TOPLEFT", 16 + column[2], y)
-    header:SetWidth(column[3])
-    header:SetJustifyH(column[4] or "LEFT")
-    header:SetText(column[1])
+    local header = label(bar, column[1], column[2], 5, column[3], nil, column[4])
+    header:SetTextColor(unpack(SOFT))
     parent.columnHeaders[i] = header
   end
 end
 
---- Une ligne de liste : un texte sur toute la largeur (titre de groupe) et une cellule par colonne, coupée à
---- sa largeur plutôt que de déborder sur la suivante.
-function UI.MakeRow(parent, columns, index)
+function UI.MakeRow(parent, columns, index, height)
+  height = height or UI.ROW_HEIGHT
   local row = CreateFrame("Button", nil, parent)
-  row:SetSize(UI.LIST_WIDTH, UI.ROW_HEIGHT)
-  row:SetPoint("TOPLEFT", 0, -(index - 1) * UI.ROW_HEIGHT)
+  row:SetSize(UI.LIST_WIDTH, height)
+  row:SetPoint("TOPLEFT", 0, -(index - 1) * height)
   row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-  row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  row.text:SetPoint("LEFT", 0, 0)
-  row.text:SetWidth(UI.LIST_WIDTH)
-  row.text:SetJustifyH("LEFT")
+  if index % 2 == 0 then rect(row, 0, 0, UI.LIST_WIDTH, height, { 1, 1, 1, .028 }) end
+  rect(row, 0, height - 1, UI.LIST_WIDTH, 1, { 1, 1, 1, .08 })
   row.cells = {}
   for i, column in ipairs(columns) do
-    local cell = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    cell:SetPoint("LEFT", column[2], 0)
-    cell:SetWidth(column[3])
-    cell:SetJustifyH(column[4] or "LEFT")
-    cell:SetWordWrap(false)
-    row.cells[i] = cell
+    row.cells[i] = label(row, "", column[2], (height - 12) / 2, column[3], nil, column[4])
   end
   return row
 end
 
---- Remplit une ligne : `line.cells` (une valeur par colonne) ou, sans cellules, `line.text` sur toute la largeur.
 function UI.FillRow(row, line)
-  row.text:SetText(line.cells and "" or line.text)
-  for i, cell in ipairs(row.cells) do cell:SetText(line.cells and line.cells[i] or "") end
+  for i, cell in ipairs(row.cells) do cell:SetText(line.cells[i] or "") end
 end
 
--- --- fenêtre à onglets ---------------------------------------------------------------------------
---
--- Une seule fenêtre (/mf), un onglet par écran. Chaque fichier d'interface déclare le sien avec UI.AddTab ; le
--- panneau n'est construit qu'à sa première ouverture. La fenêtre s'ouvre sur le premier onglet (l'historique) ;
--- sa position est retenue d'une session à l'autre (réglages du compte).
-
-local WINDOW_WIDTH, WINDOW_HEIGHT = 700, 512
--- Les panneaux commencent sous la rangée d'onglets : leur contenu garde les décalages des anciennes fenêtres, qui
--- laissaient 44 px à leur propre barre de titre.
-local PANEL_TOP = 30
-local WHITE = "Interface\\Buttons\\WHITE8X8"
-
-local window, current
+-- Les commandes directes conservent leurs clés. Nouveautés et Diagnostic utilisent
+-- la barre de Réglages et ne prennent pas de place dans la barre principale.
 local tabs, tabOrder = {}, {}
+local section = "settings"
+local function primary(key)
+  return (key == "news" or key == "diag") and "settings" or key
+end
 
---- Déclare un onglet : { key, order, label, name (nom global du panneau), build(panel), show(panel), badge() }.
---- `show` est appelé à chaque fois que l'onglet devient visible (ouverture de la fenêtre, changement d'onglet).
---- `badge` : vrai tant que l'onglet a du neuf à montrer, il est alors en vert.
 function UI.AddTab(def)
   tabs[def.key] = def
+  if primary(def.key) ~= def.key then return end
   tabOrder[#tabOrder + 1] = def.key
-  table.sort(tabOrder, function(a, b) return (tabs[a].order or 99) < (tabs[b].order or 99) end)
+  table.sort(tabOrder, function(a, b) return tabs[a].order < tabs[b].order end)
 end
 
---- Cet onglet est-il à l'écran ?
 function UI.Shown(key)
   return window ~= nil and window:IsShown() and current == key
 end
 
---- En-tête, commun à tous les onglets : depuis quand la session n'est pas sauvegardée.
 local function refreshHeader()
-  if not window then return end
   local unsaved = ns.now() - (ns.lastWrite or ns.sessionStart or ns.now())
   local late = unsaved >= ns.Data.RELOAD_REMINDER_SECONDS
   window.session:SetText(string.format(L.SESSION_UNSAVED, duration(unsaved)))
-  window.session:SetTextColor(late and 1 or 0.6, late and 0.72 or 0.6, 0.29)
+  window.session:SetTextColor(unpack(late and GOLD or SOFT))
 end
 
 local function paintTabs()
+  local fresh = UI.NewsUnseen() ~= nil
   for _, key in ipairs(tabOrder) do
-    local button = tabs[key].button
-    if button then
-      local on = key == current
-      local badge = not on and tabs[key].badge and tabs[key].badge()
-      button.fresh = badge and true or false
-      if on then
-        button.text:SetTextColor(1, 0.82, 0)
-      elseif badge then
-        button.text:SetTextColor(0.35, 0.82, 0.35)
-      else
-        button.text:SetTextColor(0.7, 0.7, 0.7)
-      end
-      if on then button.line:Show() else button.line:Hide() end
-    end
+    local b = tabs[key].button
+    local on = key == primary(current)
+    local color = on and GOLD or SOFT
+    b.text:SetTextColor(unpack(color))
+    b.icon:SetVertexColor(unpack(color))
+    if on then b.line:Show() b.fill:Show() else b.line:Hide() b.fill:Hide() end
+    b.fresh = key == "settings" and fresh
+    if b.fresh then b.dot:Show() else b.dot:Hide() end
+  end
+  local settings = primary(current) == "settings"
+  local selected = current == "settings" and section or current
+  if settings then window.sections:Show() else window.sections:Hide() end
+  for key, b in pairs(window.sections.buttons) do
+    paintButton(b, key == selected and "active" or "quiet")
+    b.fresh = key == "news" and fresh
+    if b.fresh then b.dot:Show() else b.dot:Hide() end
   end
 end
 
-local function selectTab(key)
+local function selectTab(key, sub)
   if not tabs[key] then key = tabOrder[1] end
   local def = tabs[key]
-  if not def then return end
   current = key
-  for _, other in ipairs(tabOrder) do
-    local panel = tabs[other].panel
-    if panel and other ~= key then panel:Hide() end
+  if key == "settings" then section = sub or "settings" end
+  for other, tab in pairs(tabs) do
+    if tab.panel and other ~= key then tab.panel:Hide() end
   end
   if not def.panel then
     def.panel = CreateFrame("Frame", def.name, window)
@@ -271,19 +341,71 @@ local function selectTab(key)
   if def.show then ns.Safe("ui." .. key, def.show, def.panel) end
 end
 
+local function navigation()
+  window.tabs = {}
+  rect(window, 3, 58, 694, 35, INSET, "ARTWORK")
+  rect(window, 3, 58, 694, 1, BRASS, "ARTWORK")
+  rect(window, 3, 93, 694, 1, BORDER, "ARTWORK")
+  for i, key in ipairs(tabOrder) do
+    local def = tabs[key]
+    local b = CreateFrame("Button", nil, window)
+    local w = math.floor(694 / #tabOrder)
+    b:SetSize(w, 34)
+    b:SetPoint("TOPLEFT", 3 + (i - 1) * w, -59)
+    b.fill = rect(b, 0, 0, w, 34, { .23, .19, .12 })
+    b.line = rect(b, 0, 32, w, 2, GOLD, "ARTWORK")
+    b.dot = rect(b, w - 9, 4, 5, 5, { .36, .94, .61 }, "ARTWORK")
+    b.icon = icon(b, key, 10, 9, 16)
+    b.text = label(b, def.label, 30, 10, w - 36, "GameFontNormal", "CENTER")
+    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    b:SetScript("OnClick", function() selectTab(key) end)
+    def.button, window.tabs[key] = b, b
+  end
+  local bar = CreateFrame("Frame", nil, window)
+  bar:SetSize(668, 68)
+  bar:SetPoint("TOPLEFT", 16, -PANEL_TOP)
+  window.sections, bar.buttons = bar, {}
+  label(bar, L.TAB_SETTINGS, 0, 8, 350, "GameFontNormalLarge")
+  local categories = {
+    { "settings", L.MAP_CATEGORY }, { "alerts", L.ALERTS_CATEGORY }, { "data", L.DATA_CATEGORY },
+    { "news", L.TAB_NEWS }, { "diag", L.TAB_DIAG },
+  }
+  for i, item in ipairs(categories) do
+    local key = item[1]
+    local b = makeButton(bar, item[2], 128)
+    b:SetPoint("TOPLEFT", (i - 1) * 134, -36)
+    b.dot = rect(b, 119, 4, 5, 5, { .36, .94, .61 }, "ARTWORK")
+    b:SetScript("OnClick", function()
+      if key == "news" or key == "diag" then selectTab(key) else selectTab("settings", key) end
+    end)
+    bar.buttons[key] = b
+  end
+end
+
 local function buildWindow()
   window = makeFrame("WoWForeverGuildeFrame", WINDOW_WIDTH, WINDOW_HEIGHT, L.TITLE)
   window:SetClampedToScreen(true)
-  window.version = window:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  window.version:SetPoint("LEFT", window.title, "RIGHT", 10, 0)
-  window.version:SetText("v" .. tostring(ns.VERSION))
-  -- Sauvegarde : à droite du titre, à portée depuis tous les onglets.
-  window.save = makeButton(window, L.SAVE_NOW, 160)
-  window.save:SetPoint("TOPRIGHT", -36, -10)
+  window.version = label(window, "v" .. tostring(ns.VERSION), 216, 25, 66)
+  window.save = makeButton(window, L.SAVE_NOW, 166, "primary")
+  window.save:SetPoint("TOPRIGHT", -40, -26)
   window.save:SetScript("OnClick", UI.ReloadBlocked)
   UI.MakeReloadButton(window.save)
-  window.session = window:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  window.session:SetPoint("RIGHT", window.save, "LEFT", -10, 0)
+  window.session = label(window, "", 423, 9, 237, nil, "RIGHT")
+  window:SetScript("OnHide", hideReloadCover)
+  local elapsed = 0
+  window:SetScript("OnUpdate", function(_, dt)
+    elapsed = elapsed + dt
+    if elapsed < 1 then return end
+    elapsed = 0
+    if current == "roster" then ns.Safe("roster.tick", ns.RosterUI.Tick) end
+    local minute = math.floor(ns.now() / 60)
+    if window.minute ~= minute then
+      window.minute = minute
+      refreshHeader()
+      local tab = tabs[current]
+      if tab and tab.refresh then ns.Safe("ui.refresh", tab.refresh) end
+    end
+  end)
   local saved = ns.db and ns.db.settings.windowPoint
   if type(saved) == "table" and saved[1] then
     window:ClearAllPoints()
@@ -295,42 +417,14 @@ local function buildWindow()
     if point and ns.db then ns.db.settings.windowPoint = { point, relative, x, y } end
   end)
 
-  local x = 14
-  for _, key in ipairs(tabOrder) do
-    local def = tabs[key]
-    local button = CreateFrame("Button", nil, window)
-    button.text = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    button.text:SetPoint("CENTER", 0, 1)
-    button.text:SetText(def.label)
-    -- Huit onglets dans 700 px : 18 px de marge par onglet, 2 px entre deux.
-    local width = math.floor((button.text.GetStringWidth and button.text:GetStringWidth() or #def.label * 7) + 0.5) + 18
-    button:SetSize(width, 24)
-    button:SetPoint("TOPLEFT", x, -42)
-    button.line = button:CreateTexture(nil, "ARTWORK")
-    button.line:SetTexture(WHITE)
-    button.line:SetVertexColor(1, 0.82, 0, 1)
-    button.line:SetHeight(2)
-    button.line:SetPoint("BOTTOMLEFT", 6, 0)
-    button.line:SetPoint("BOTTOMRIGHT", -6, 0)
-    button:SetScript("OnClick", function() selectTab(key) end)
-    button:SetScript("OnEnter", function(self) self.text:SetTextColor(1, 1, 1) end)
-    button:SetScript("OnLeave", paintTabs)
-    def.button = button
-    x = x + width + 2
-  end
-  window.tabRule = window:CreateTexture(nil, "ARTWORK")
-  window.tabRule:SetTexture(WHITE)
-  window.tabRule:SetVertexColor(1, 1, 1, 0.15)
-  window.tabRule:SetHeight(1)
-  window.tabRule:SetPoint("TOPLEFT", 12, -66)
-  window.tabRule:SetPoint("TOPRIGHT", -12, -66)
+  navigation()
 end
 
 --- Ouvre la fenêtre sur un onglet : celui demandé, sinon le premier (l'historique).
-function UI.Open(key)
+function UI.Open(key, sub)
   if not window then buildWindow() end
   window:Show()
-  selectTab(key or tabOrder[1])
+  selectTab(key or tabOrder[1], sub)
 end
 
 --- /mf et ses variantes : ouvre la fenêtre (sur l'onglet demandé), ou la ferme si elle y est déjà.
@@ -349,12 +443,12 @@ end
 -- (`db.history`, niveau compte, HISTORY_MAX entrées). Le plus récent en haut. On n'y trouve que ce que cet
 -- addon a reçu : rien de ce qui s'est passé jeu fermé.
 
-local HISTORY_ROW = 34
+local HISTORY_ROW = 50
 local HISTORY_KIND = {
-  death = { L.HISTORY_DEATH, 1, 0.35, 0.24 },
-  kill = { L.HISTORY_KILL, 0.45, 0.9, 0.45 },
-  bounty = { L.HISTORY_BOUNTY, 1, 0.82, 0 },
-  level = { L.HISTORY_LEVEL, 0.4, 0.78, 1 },
+  death = { label = L.HISTORY_DEATH, icon = "wanted", color = { 1, .58, .48 } },
+  kill = { label = L.HISTORY_KILL, icon = "swords", color = { .5, .9, .58 } },
+  bounty = { label = L.HISTORY_BOUNTY, icon = "star", color = GOLD },
+  level = { label = L.HISTORY_LEVEL, icon = "up", color = { .4, .78, 1 } },
 }
 local historyKeys = {} -- clé de popup → son entrée, pour la session : un popup corrigé sur place corrige l'entrée
 local historyPanel
@@ -367,7 +461,7 @@ function UI.HistoryLines()
   for i = #history, 1, -1 do
     local entry = history[i]
     local kind = HISTORY_KIND[entry.kind] or HISTORY_KIND.death
-    local sub = UI.Ago(entry.t) .. " · " .. kind[1]
+    local sub = UI.Ago(entry.t) .. " · " .. kind.label
     if entry.footer and entry.footer ~= "" then sub = sub .. " · " .. entry.footer end
     lines[#lines + 1] = { text = entry.text or "", sub = sub, kind = entry.kind, entry = entry }
   end
@@ -377,20 +471,11 @@ end
 local function historyRow(i)
   local row = historyRows[i]
   if not row then
-    row = CreateFrame("Button", nil, historyPanel.content)
-    row:SetSize(UI.LIST_WIDTH, HISTORY_ROW)
-    row:SetPoint("TOPLEFT", 0, -(i - 1) * HISTORY_ROW)
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.text:SetPoint("TOPLEFT", 0, -3)
-    row.text:SetWidth(UI.LIST_WIDTH)
-    row.text:SetJustifyH("LEFT")
-    row.text:SetWordWrap(false)
-    row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    row.sub:SetPoint("TOPLEFT", 0, -18)
-    row.sub:SetWidth(UI.LIST_WIDTH)
-    row.sub:SetJustifyH("LEFT")
-    row.sub:SetWordWrap(false)
+    row = UI.MakeRow(historyPanel.content, {}, i, HISTORY_ROW)
+    row.text = label(row, "", 38, 8, 518, "GameFontHighlight")
+    row.sub = label(row, "", 38, 27, 593)
+    row.age = label(row, "", 557, 9, 84, nil, "RIGHT")
+    row.icon = icon(row, "history", 6, 14, 22)
     -- Une phrase trop longue pour la ligne se lit en entier au survol.
     row:SetScript("OnEnter", function(self)
       if not GameTooltip or not self.line then return end
@@ -408,13 +493,24 @@ end
 
 local function renderHistory()
   if not historyPanel or not UI.Shown("history") then return end
-  local lines = UI.HistoryLines()
+  local all, lines = UI.HistoryLines(), {}
+  local filter = historyPanel.filter
+  for key, b in pairs(historyPanel.filters) do paintButton(b, filter == key and "active" or "quiet") end
+  for _, line in ipairs(all) do
+    if filter == "all" or filter == line.kind then lines[#lines + 1] = line end
+  end
+  historyPanel.empty:SetText(#all > 0 and L.HISTORY_NONE or L.HISTORY_EMPTY)
   for i, line in ipairs(lines) do
     local row = historyRow(i)
     local kind = HISTORY_KIND[line.kind] or HISTORY_KIND.death
     row.text:SetText(line.text)
-    row.text:SetTextColor(kind[2], kind[3], kind[4])
-    row.sub:SetText(line.sub)
+    UI.SetIcon(row.icon, kind.icon, kind.color)
+    local tag = line.kind == "bounty" and L.WANTED_BUTTON or kind.label
+    local footer = line.entry.footer or ""
+    row.sub:SetTextColor(unpack(kind.color))
+    row.sub:SetText(tag .. (footer ~= "" and " · " .. footer or ""))
+    row.age:SetText(UI.Ago(line.entry.t))
+    row.age:SetTextColor(unpack(SOFT))
     row.line = line
     row:Show()
   end
@@ -448,20 +544,29 @@ end
 
 local function buildHistory(panel)
   historyPanel = panel
-  panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-  panel.scroll:SetPoint("TOPLEFT", 16, -44)
-  panel.scroll:SetPoint("BOTTOMRIGHT", -36, 16)
-  panel.content = CreateFrame("Frame", nil, panel.scroll)
-  panel.content:SetSize(UI.LIST_WIDTH, HISTORY_ROW)
-  panel.scroll:SetScrollChild(panel.content)
-  panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  panel.empty:SetPoint("TOPLEFT", 20, -50)
-  panel.empty:SetWidth(UI.LIST_WIDTH)
-  panel.empty:SetJustifyH("LEFT")
-  panel.empty:SetText(L.HISTORY_EMPTY)
+  label(panel, L.TAB_HISTORY, 16, 12, 175, "GameFontNormalLarge")
+  panel.filters = {}
+  for i, item in ipairs({
+    { "all", L.HISTORY_ALL }, { "death", L.HISTORY_DEATHS }, { "kill", L.HISTORY_KILLS },
+    { "bounty", L.WANTED_BUTTON }, { "level", L.HISTORY_LEVELS },
+  }) do
+    local kind = item[1]
+    local b = makeButton(panel, item[2], 89)
+    b:SetPoint("TOPLEFT", 214 + (i - 1) * 94, -7)
+    b:SetScript("OnClick", function()
+      panel.filter = kind
+      panel.scroll:SetVerticalScroll(0)
+      renderHistory()
+    end)
+    panel.filters[kind] = b
+  end
+  panel.filter = "all"
+  scrollList(panel, 43, 42)
+  panel.empty = label(panel, "", 24, 54, 626, nil, nil, true)
+  label(panel, "/mf historique", 16, 386, 165)
 end
 
-UI.AddTab({ key = "history", order = 0, label = L.TAB_HISTORY, name = "WoWForeverGuildeHistory", build = buildHistory, show = renderHistory })
+UI.AddTab({ key = "history", order = 0, label = L.TAB_HISTORY, name = "WoWForeverGuildeHistory", build = buildHistory, show = renderHistory, refresh = renderHistory })
 
 -- --- onglet Collecte : personnages du compte, état de la collecte, export ------------------------------
 --
@@ -490,47 +595,37 @@ local function buildCollect(panel)
   main:SetAllPoints(panel)
   panel.status = main
 
-  -- Colonne personnages
-  main.charHeader = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  main.charHeader:SetPoint("TOPLEFT", 16, -44)
-  main.charHeader:SetText(L.CHARACTERS)
+  main.statusHeader = label(main, "", 16, 10, 342, "GameFontNormalLarge")
+  main.exportButton = makeButton(main, L.EXPORT_MANUAL, 146, "primary")
+  main.exportButton:SetPoint("TOPRIGHT", -16, -7)
+  main.exportButton:SetScript("OnClick", UI.ShowExport)
+  main.included = makeButton(main, "", 160)
+  main.included:SetPoint("TOPRIGHT", -170, -7)
+  main.included:SetScript("OnClick", function() UI.Open("settings", "data") end)
+  rect(main, 16, 44, 668, 38, INSET)
+  main.action = label(main, "", 26, 50, 648, "GameFontNormalSmall", nil, true)
+  main.charHeader = label(main, L.CHARACTERS, 16, 94, 200, "GameFontNormal")
+  main.since = label(main, "", 228, 94, 450, nil, "RIGHT")
   main.charLines = {}
-  for i = 1, 10 do
-    local line = main:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    line:SetPoint("TOPLEFT", 16, -62 - (i - 1) * 16)
-    line:SetWidth(200)
-    line:SetJustifyH("LEFT")
-    main.charLines[i] = line
-  end
-
-  -- Colonne état
-  main.statusHeader = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  main.statusHeader:SetPoint("TOPLEFT", 240, -44)
-  main.since = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  main.since:SetPoint("TOPRIGHT", -16, -44)
-  main.statusLines = {}
-  local y = -64
+  local chars = CreateFrame("ScrollFrame", nil, main, "UIPanelScrollFrameTemplate")
+  chars:SetPoint("TOPLEFT", 16, -116)
+  chars:SetSize(177, 221)
+  main.characters = CreateFrame("Frame", nil, chars)
+  main.characters:SetSize(177, 36)
+  chars:SetScrollChild(main.characters)
+  -- Des statuts longs (plusieurs métiers) défilent indépendamment des personnages.
+  local content = scrollList(main, 116, 79)
+  main.scroll:ClearAllPoints()
+  main.scroll:SetPoint("TOPLEFT", 228, -116)
+  main.scroll:SetPoint("BOTTOMRIGHT", -36, 79)
+  main.statusLines, main.labels = {}, {}
   for _, name in ipairs(STATUS_ORDER) do
-    local label = main:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    label:SetPoint("TOPLEFT", 240, y)
-    label:SetText(STATUS_LABEL[name])
-    local value = main:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    value:SetPoint("TOPRIGHT", -16, y)
-    value:SetWidth(260)
-    value:SetJustifyH("RIGHT")
-    main.statusLines[name] = value
-    y = y - (name == "professions" and 44 or 22)
+    main.labels[name] = label(content, STATUS_LABEL[name], 0, 0, 165, "GameFontNormalSmall", nil, true)
+    main.statusLines[name] = label(content, "", 170, 0, 261, nil, "RIGHT", true)
   end
-
-  -- Pied
-  main.lastWrite = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  main.lastWrite:SetPoint("BOTTOMLEFT", 240, 44)
-  main.exportButton = makeButton(main, L.EXPORT, 150)
-  main.exportButton:SetPoint("BOTTOMLEFT", 12, 12)
-  main.exportButton:SetScript("OnClick", function() UI.ShowExport() end)
-  main.hint = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  main.hint:SetPoint("BOTTOMRIGHT", -16, 18)
-  main.hint:SetText(L.REOPEN)
+  rect(main, 16, 345, 668, 1, BORDER)
+  main.lastWrite = label(main, "", 16, 355, 660)
+  main.hint = label(main, L.COLLECT_INFO, 16, 377, 662, nil, nil, true)
 end
 
 function UI.Refresh()
@@ -539,29 +634,49 @@ function UI.Refresh()
   local guids = {}
   for guid, entry in pairs(db.characters) do if entry.name then guids[#guids + 1] = guid end end
   table.sort(guids, function(a, b) return (db.characters[a].updated_at or 0) > (db.characters[b].updated_at or 0) end)
-  for i, line in ipairs(main.charLines) do
-    local guid = guids[i]
-    if guid then
-      local e = db.characters[guid]
-      local color = (RAID_CLASS_COLORS and e.class and RAID_CLASS_COLORS[e.class]) or nil
-      local name = color and ("|c" .. (color.colorStr or "ffffffff") .. e.name .. "|r") or e.name
-      local suffix = guid == (char and char.guid) and " · connecté" or (" · " .. UI.Ago(e.updated_at))
-      if db.settings.excluded[guid] then suffix = " · |cff9a9a9aexclu du site|r" end
-      line:SetText(string.format("%s |cff9a9a9a%s %d|r%s", name, e.class or "?", e.level or 0, suffix))
-      line:Show()
-    else
-      line:Hide()
+  for i, guid in ipairs(guids) do
+    local e = db.characters[guid]
+    local line = main.charLines[i]
+    if not line then
+      local y = (i - 1) * 38
+      line = label(main.characters, "", 0, y, 177, "GameFontHighlight")
+      line.detail = label(main.characters, "", 0, y + 16, 177)
+      line.detail:SetTextColor(unpack(SOFT))
+      main.charLines[i] = line
     end
+    local status = guid == (char and char.guid) and L.CHAR_CONNECTED or UI.Ago(e.updated_at)
+    if db.settings.excluded[guid] then status = L.COLLECT_EXCLUDED end
+    local class = ns.ClassLabel(e.class)
+    line:SetText(ns.ClassColored(e.name, e.class))
+    line.detail:SetText((class ~= "" and class .. " " or "") .. tostring(e.level or 0) .. " · " .. status)
+    line:Show()
+    line.detail:Show()
   end
+  for i = #guids + 1, #main.charLines do
+    main.charLines[i]:Hide()
+    main.charLines[i].detail:Hide()
+  end
+  main.characters:SetSize(177, math.max(1, #guids) * 38)
   if char then
     main.statusHeader:SetText(string.format(L.COLLECT, char.name or "?"))
     main.since:SetText(string.format(L.COUNTING_SINCE, dateText(char.counting_since)))
+    local missing = ns.ProfessionsNeverRead and ns.ProfessionsNeverRead(char) or {}
+    local excluded = ns.Store.IsExcluded(char.guid)
+    main.included:SetText(excluded and L.COLLECT_EXCLUDED or L.COLLECT_INCLUDED)
+    main.action:SetText(#missing > 0 and string.format(L.COLLECT_MISSING, table.concat(missing, ", ")) or L.COLLECT_INFO)
+    main.hint:SetText(#missing > 0 and L.COLLECT_INFO or "/mf collecte · /mf export · /mf reglages")
+    local y = 0
     for _, name in ipairs(STATUS_ORDER) do
       local def = collector(name)
       local text = def and def.status and select(2, ns.Safe(name .. ".status", def.status, char)) or nil
       if type(text) ~= "string" then text = defaultStatus(char, name) end
-      main.statusLines[name]:SetText(text)
+      local key, value = main.labels[name], main.statusLines[name]
+      key:SetPoint("TOPLEFT", 0, -y)
+      value:SetPoint("TOPLEFT", 170, -y)
+      value:SetText(text)
+      y = y + math.max(key:GetStringHeight(), value:GetStringHeight(), 14) + 10
     end
+    main.content:SetSize(436, y)
   end
   main.lastWrite:SetText(db.last_write and string.format(L.LAST_WRITE, UI.Ago(db.last_write)) or L.LAST_WRITE_NEVER)
 end
@@ -573,7 +688,7 @@ local function showCollect()
   UI.Refresh()
 end
 
-UI.AddTab({ key = "collect", order = 3, label = L.TAB_COLLECT, name = "WoWForeverGuildeCollect", build = buildCollect, show = showCollect })
+UI.AddTab({ key = "collect", order = 3, label = L.TAB_COLLECT, name = "WoWForeverGuildeCollect", build = buildCollect, show = showCollect, refresh = UI.Refresh })
 
 local fillExport
 
@@ -581,7 +696,8 @@ local function buildExport(panel)
   exportFrame = CreateFrame("Frame", "WoWForeverGuildeExport", panel)
   exportFrame:SetAllPoints(panel)
   local steps = exportFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  steps:SetPoint("TOPLEFT", 16, -44)
+  label(exportFrame, L.EXPORT_MANUAL, 16, 9, 550, "GameFontNormalLarge")
+  steps:SetPoint("TOPLEFT", 16, -43)
   steps:SetWidth(520)
   steps:SetJustifyH("LEFT")
   steps:SetText(L.EXPORT_STEP1 .. "\n" .. L.EXPORT_STEP2 .. "\n|cff9a9a9a" .. L.EXPORT_STEP3 .. "|r")
@@ -617,7 +733,9 @@ local function buildExport(panel)
   regen:SetPoint("LEFT", selectAll, "RIGHT", 8, 0)
   regen:SetScript("OnClick", function() fillExport() end)
   local warn = exportFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  warn:SetPoint("BOTTOMRIGHT", -16, 18)
+  warn:SetPoint("BOTTOMRIGHT", -16, 12)
+  warn:SetWidth(210)
+  warn:SetJustifyH("RIGHT")
   warn:SetText(L.TRUNCATED_WARNING)
 end
 
@@ -643,7 +761,7 @@ function fillExport()
   exportFrame.box:HighlightText()
 end
 
---- /mf export, bouton « Exporter le code » : l'onglet Collecte, sur le code d'export fraîchement généré.
+--- /mf export, bouton « Export manuel » : l'onglet Collecte, sur le code d'export fraîchement généré.
 function UI.ShowExport()
   UI.Open("collect")
   if not exportFrame then buildExport(tabs.collect.panel) end
@@ -655,79 +773,109 @@ end
 -- --- onglet Réglages : toutes les cases, par sujet -------------------------------------------------------
 
 local SETTINGS = {
-  { L.SETTINGS_MAP, {
+  settings = {
     { "sharePosition", L.SHARE_POSITION, function(on) ns.Positions.SetSharing(on) end },
     { "minimapDots", L.SHARE_MINIMAP, function(on) ns.MapUI.SetMinimap(on) end },
     { "minimapButton", L.MINIMAP_BUTTON, function(on) UI.SetMinimapButton(on) end },
-    { "gankAlerts", L.GANK_ALERTS },
-  } },
-  { L.SETTINGS_DEATHS, {
+    { "gankAlerts", L.GANK_ALERTS, function(on)
+      ns.db.settings.gankAlerts = on
+      if not on then UI.HideAlert() end
+    end },
+  },
+  display = {
     { "showDeaths", L.SHOW_DEATHS },
-    { "soundDeaths", L.SOUND_DEATHS },
-    { "announceDeaths", L.ANNOUNCE_DEATHS },
-    { "wantedAlerts", L.WANTED_ALERTS, function(on) ns.Wanted.SetAlerts(on) end },
-    -- NameplateUI.lua est un fichier neuf (0.7.4) : après une mise à jour suivie d'un /reload, le jeu ne l'a pas
-    -- encore chargé (il ne relit la liste des fichiers qu'à son lancement). La case retient alors le choix seul.
-    { "bountyPlates", L.BOUNTY_PLATES, function(on)
-      if ns.Nameplates then ns.Nameplates.SetEnabled(on) else ns.db.settings.bountyPlates = on and true or false end
-    end },
-    -- Bounties.lua est un fichier neuf : même précaution que pour les plaques, tant que le jeu n'a pas redémarré.
-    { "bountyAlerts", L.BOUNTY_ALERTS, function(on)
-      if ns.Bounties then ns.Bounties.SetAlerts(on) else ns.db.settings.bountyAlerts = on and true or false end
-    end },
+    { "showKills", L.SHOW_KILLS },
     { "showLevels", L.SHOW_LEVELS },
-    { "soundLevels", L.SOUND_LEVELS },
-    { "announceLevels", L.ANNOUNCE_LEVELS },
     { "showStreaks", L.SHOW_STREAKS },
+    { "wantedAlerts", L.WANTED_ALERTS, function(on) ns.Wanted.SetAlerts(on) end },
+    { "bountyAlerts", L.BOUNTY_ALERTS, function(on)
+      if ns.Bounties then ns.Bounties.SetAlerts(on) else ns.db.settings.bountyAlerts = on end
+    end },
+    { "bountyPlates", L.BOUNTY_PLATES, function(on)
+      if ns.Nameplates then ns.Nameplates.SetEnabled(on) else ns.db.settings.bountyPlates = on end
+    end },
+  },
+  sounds = {
+    { "soundDeaths", L.SOUND_DEATHS },
+    { "soundLevels", L.SOUND_LEVELS },
     { "soundStreaks", L.SOUND_STREAKS },
-  } },
-  { L.SETTINGS_SITE, {
-    -- Seul réglage propre au personnage connecté : les autres valent pour tout le compte.
+  },
+  announce = {
+    { "announceDeaths", L.ANNOUNCE_DEATHS },
+    { "announceLevels", L.ANNOUNCE_LEVELS },
+  },
+  data = {
     { "send", L.SEND_CHARACTER,
-      function(on) if ns.char then ns.db.settings.excluded[ns.char.guid] = (not on) and true or nil end end,
+      function(on) if ns.char then ns.db.settings.excluded[ns.char.guid] = not on or nil end end,
       function() return ns.char ~= nil and not ns.Store.IsExcluded(ns.char.guid) end },
     { "sharePlaytime", L.SHARE_PLAYTIME },
     { "shareTrades", L.SHARE_TRADES },
     { "reloadReminder", L.RELOAD_REMINDER },
     { "scanReload", L.SCAN_RELOAD_SETTING },
-  } },
+  },
 }
 
-local settingChecks = {}
-
---- Les cases sont plus hautes que la fenêtre : elles vivent dans une zone qui défile (molette ou barre).
-local function buildSettings(panel)
-  panel.checks = {}
-  panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-  panel.scroll:SetPoint("TOPLEFT", 16, -44)
-  panel.scroll:SetPoint("BOTTOMRIGHT", -36, 16)
-  panel.content = CreateFrame("Frame", nil, panel.scroll)
-  panel.scroll:SetScrollChild(panel.content)
-  local content = panel.content
-  local y = 0
-  for _, group in ipairs(SETTINGS) do
-    local header = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    header:SetPoint("TOPLEFT", 0, y)
-    header:SetText(group[1])
-    y = y - 22
-    for _, item in ipairs(group[2]) do
-      local key, label, set, get = item[1], item[2], item[3], item[4]
-      local check = makeCheck(content, label,
-        get or function() return ns.db.settings[key] and true or false end,
-        set or function(on) ns.db.settings[key] = on end)
-      check:SetPoint("TOPLEFT", 4, y)
-      panel.checks[key] = check
-      settingChecks[#settingChecks + 1] = check
-      y = y - 24
-    end
-    y = y - 14
+local function showSettings(panel)
+  local alerts = section == "alerts"
+  local active = alerts and panel.alertMode or section
+  for key, group in pairs(panel.groups) do
+    if key == active then group:Show() else group:Hide() end
   end
-  content:SetSize(WINDOW_WIDTH - 60, -y)
+  for key, b in pairs(panel.modes) do
+    if alerts then b:Show() else b:Hide() end
+    paintButton(b, key == active and "active" or "quiet")
+  end
+  for _, check in pairs(panel.checks) do check:SetChecked(check.get()) end
+  local sharing = ns.Positions.Enabled()
+  panel.checks.minimapDots:SetEnabled(sharing)
+  panel.checks.gankAlerts:SetEnabled(sharing)
+  panel.mapHint:SetText(sharing and L.MAP_DESC or L.MAP_PRIVACY)
+  panel.character:SetText(string.format(L.PREF_CHARACTER, ns.char and ns.char.name or "?"))
+  panel.title:SetText("/mf reglages")
 end
 
---- Les cases reprennent l'état des réglages à chaque ouverture (ils changent aussi ailleurs : /mf, dialogues).
-local function showSettings()
-  for _, check in ipairs(settingChecks) do check:SetChecked(check.get()) end
+local function buildSettings(panel)
+  panel.checks, panel.groups, panel.modes = {}, {}, {}
+  panel.alertMode = "display"
+  panel.title = label(panel, "", 16, 386, 662, nil, "RIGHT")
+  for i, spec in ipairs({ { "display", L.PREF_DISPLAY }, { "sounds", L.PREF_SOUNDS }, { "announce", L.PREF_SEND } }) do
+    local key = spec[1]
+    local button = makeButton(panel, spec[2], 175)
+    button:SetPoint("TOPLEFT", 16 + (i - 1) * 181, -78)
+    button:SetScript("OnClick", function() panel.alertMode = key showSettings(panel) end)
+    panel.modes[key] = button
+  end
+  for category, items in pairs(SETTINGS) do
+    local group = CreateFrame("Frame", nil, panel)
+    group:SetAllPoints(panel)
+    panel.groups[category] = group
+    local y = 112
+    if category == "settings" then
+      panel.mapHint = label(group, "", 20, 83, 650, nil, nil, true)
+    elseif category == "data" then
+      panel.character = label(group, "", 20, 83, 650, "GameFontNormal")
+    end
+    for i, item in ipairs(items) do
+      if category == "data" and i == 2 then
+        label(group, L.PREF_ACCOUNT, 20, y + 10, 650, "GameFontNormal")
+        y = y + 36
+      end
+      local key, caption, setter, getter = unpack(item)
+      local check = makeCheck(group, caption, getter or function() return ns.db.settings[key] == true end,
+        function(on)
+          if setter then setter(on) else ns.db.settings[key] = on end
+          showSettings(panel)
+        end)
+      check.text:SetWidth(616)
+      check.text:SetJustifyH("LEFT")
+      check:SetPoint("TOPLEFT", 18, -y - 6)
+      if check.SetHitRectInsets then check:SetHitRectInsets(0, -614, 0, 0) end
+      panel.checks[key] = check
+      rect(group, 16, y + 35, 664, 1, BORDER)
+      y = y + 36
+    end
+    group:Hide()
+  end
 end
 
 UI.AddTab({ key = "settings", order = 4, label = L.TAB_SETTINGS, name = "WoWForeverGuildeSettings", build = buildSettings, show = showSettings })
@@ -758,7 +906,7 @@ end
 
 local function buildNews(panel)
   panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-  panel.scroll:SetPoint("TOPLEFT", 16, -44)
+  panel.scroll:SetPoint("TOPLEFT", 16, -78)
   panel.scroll:SetPoint("BOTTOMRIGHT", -36, 16)
   panel.content = CreateFrame("Frame", nil, panel.scroll)
   panel.content:SetSize(WINDOW_WIDTH - 60, 100)
@@ -790,7 +938,6 @@ end
 
 UI.AddTab({
   key = "news", order = 5, label = L.TAB_NEWS, name = "WoWForeverGuildeNews", build = buildNews, show = showNews,
-  badge = UI.NewsUnseen,
 })
 
 -- --- onglet Diagnostic : ce que /mf api et /mf erreurs disent, dans une zone à copier pour le GM ---------------
@@ -816,7 +963,7 @@ end
 
 local function buildDiag(panel)
   local refresh = makeButton(panel, L.DIAG_REFRESH, 100)
-  refresh:SetPoint("TOPLEFT", 12, -42)
+  refresh:SetPoint("TOPLEFT", 16, -76)
   refresh:SetScript("OnClick", function() showDiag(panel) end)
   local send = makeButton(panel, L.DIAG_SEND, 150)
   send:SetPoint("LEFT", refresh, "RIGHT", 8, 0)
@@ -830,8 +977,8 @@ local function buildDiag(panel)
   panel.refresh, panel.send, panel.trace = refresh, send, trace
 
   local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 16, -76)
-  scroll:SetPoint("BOTTOMRIGHT", -36, 40)
+  scroll:SetPoint("TOPLEFT", 16, -112)
+  scroll:SetPoint("BOTTOMRIGHT", -36, 54)
   local box = CreateFrame("EditBox", nil, scroll)
   box:SetMultiLine(true)
   box:SetAutoFocus(false)
@@ -846,6 +993,8 @@ local function buildDiag(panel)
   panel.box = box
   panel.hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   panel.hint:SetPoint("BOTTOMLEFT", 16, 18)
+  panel.hint:SetWidth(652)
+  panel.hint:SetJustifyH("LEFT")
   panel.hint:SetText(L.DIAG_HINT)
 end
 
@@ -946,7 +1095,9 @@ local function showNextDialog()
   local def = UI.Dialogs[request.which]
   f.which, f.data, f.message = request.which, request.data, request.text
   f.text:SetText(request.text)
-  local labels, shown = { def.button1, def.button2, def.button3 }, {}
+  f:SetHeight(math.max(166, f.text:GetStringHeight() + 84))
+  local dismiss = type(request.data) == "table" and request.data.dismissLabel or def.button2
+  local labels, shown = { def.button1, dismiss, def.button3 }, {}
   for i, button in ipairs(f.buttons) do
     if labels[i] then
       button:SetText(labels[i])
@@ -956,7 +1107,7 @@ local function showNextDialog()
       button:Hide()
     end
   end
-  local width, gap = 120, 8
+  local width, gap = 142, 8
   local total = #shown * width + (#shown - 1) * gap
   for i, button in ipairs(shown) do
     button:ClearAllPoints()
@@ -967,30 +1118,24 @@ end
 
 local function buildDialog()
   local f = CreateFrame("Frame", "WoWForeverGuildeDialog", UIParent, "BackdropTemplate")
-  f:SetSize(420, 150)
+  f:SetSize(480, 176)
   f:SetPoint("TOP", UIParent, "TOP", 0, -140)
-  f:SetFrameStrata("DIALOG")
+  f:SetFrameStrata("FULLSCREEN_DIALOG")
   f:EnableMouse(true)
-  if f.SetBackdrop then
-    f:SetBackdrop({
-      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
-      insets = { left = 6, right = 6, top = 6, bottom = 6 },
-    })
-  end
+  surface(f, SURFACE, BRASS, 2)
   f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   f.text:SetPoint("TOP", 0, -20)
-  f.text:SetWidth(380)
+  f.text:SetWidth(432)
   f.text:SetJustifyH("CENTER")
   f.buttons = {}
   for i = 1, 3 do
-    local button = makeButton(f, "", 120)
+    local button = makeButton(f, "", 142, i == 1 and "primary" or "normal")
     button:SetScript("OnClick", function()
       local def, data = UI.Dialogs[f.which], f.data
       -- Le clic est arrivé jusqu'ici : le bouton sécurisé n'était pas posé (combat). Le dialogue reste.
       if i == 1 and def and def.reload then UI.ReloadBlocked() return end
       f:Hide()
-      local handler = def and ((i == 1 and def.OnAccept) or (i == 3 and def.OnAlt)) or nil
+      local handler = def and ((i == 1 and def.OnAccept) or (i == 2 and def.OnDismiss) or (i == 3 and def.OnAlt)) or nil
       if handler then ns.Safe("ui.dialog", handler, f, data) end
       showNextDialog()
     end)
@@ -1010,15 +1155,16 @@ end
 
 --- Pose la question `which` (une clé de UI.Dialogs) avec ce texte ; `data` revient aux fonctions des boutons.
 function UI.ShowDialog(which, text, data)
-  if not UI.Dialogs[which] then return end
+  if not UI.Dialogs[which] then return false end
   dialogFrame = dialogFrame or buildDialog()
   -- La même question déjà posée (affichée ou en attente) n'est pas empilée une seconde fois.
-  if dialogFrame:IsShown() and dialogFrame.which == which then return end
+  if dialogFrame:IsShown() and dialogFrame.which == which then return false end
   for _, request in ipairs(dialogQueue) do
-    if request.which == which then return end
+    if request.which == which then return false end
   end
   dialogQueue[#dialogQueue + 1] = { which = which, text = text, data = data }
   showNextDialog()
+  return true
 end
 
 UI.Dialogs.WFG_TRANSFER = {
@@ -1332,10 +1478,39 @@ function UI.ShowLevel(info, phrase, quiet, rehearsal, mine)
   UI.ShowToast(L.LEVEL_HEADER, phrase, footer, { 0.4, 0.78, 1 }, false, key, label, scale)
 end
 
---- Appel à l'aide d'un membre dans ma zone : qui et par qui dans le texte, où dans le pied.
+-- Les SOS ont leur propre bandeau non interactif, hors de la file des annonces ordinaires.
+local alertFrame
+
+function UI.HideAlert()
+  if alertFrame then
+    if alertFrame.timer then alertFrame.timer:Cancel() alertFrame.timer = nil end
+    alertFrame:Hide()
+  end
+end
+
 function UI.ShowAlert(peer, text)
+  if not alertFrame then
+    local f = CreateFrame("Frame", "WoWForeverGuildeAlert", UIParent, "BackdropTemplate")
+    f:SetSize(486, 62)
+    f:SetPoint("TOP", 0, -238)
+    f:SetFrameStrata("HIGH")
+    f:EnableMouse(false)
+    surface(f, { .19, .085, .08 }, { .73, .32, .22 })
+    icon(f, "swords", 12, 16, 28, { 1, .62, .42 })
+    f.header = label(f, "", 52, 6, 426, "GameFontNormal")
+    f.text = label(f, "", 52, 23, 426, "GameFontHighlight")
+    f.footer = label(f, "", 52, 41, 426)
+    alertFrame = f
+  end
+  UI.HideAlert()
+  local _, count = ns.Positions.LatestAlert(peer.map)
+  alertFrame.header:SetText(L.SOS_TITLE .. (count > 1 and string.format(L.SOS_OTHERS, count - 1) or ""))
+  alertFrame.text:SetText(text)
   local place = ns.Positions.Where(peer)
-  UI.ShowToast(L.ALERT_HEADER, text, place ~= "" and place or L.WHERE_UNKNOWN, { 1, 0.62, 0.2 }, true)
+  alertFrame.footer:SetText(place ~= "" and place or L.WHERE_UNKNOWN)
+  alertFrame:Show()
+  alertFrame.timer = C_Timer.NewTimer(7, UI.HideAlert)
+  if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING, "Master") end
 end
 
 --- Victoire honorable : un joueur adverse abattu par un membre (moi ou un autre), hors champ de bataille. Vert,

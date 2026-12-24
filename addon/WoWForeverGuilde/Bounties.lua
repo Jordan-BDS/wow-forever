@@ -254,17 +254,23 @@ function Bounties.Post(name, gold, max, kind)
   local c, tbl = ns.char, table_()
   if not (c and c.guid and tbl) then return nil end
   local t = ns.now()
-  local id = (tostring(c.guid):gsub("[^%w]", "")):sub(-10) .. "-" .. tostring(t)
+  local base = (tostring(c.guid):gsub("[^%w]", "")):sub(-10) .. "-" .. tostring(t)
+  local id, suffix = base, 1
+  while tbl[id] do
+    suffix = suffix + 1
+    id = base .. "-" .. suffix
+  end
   local entry = {
     id = id, name = trim(name), gold = gold, max = max or 1, t = t, by = myName(), byClass = c.class, guid = c.guid,
     kills = 0, kind = kind == "g" and "g" or nil,
   }
   tbl[id] = entry
   cap()
-  send(Bounties.Encode(entry, true))
-  ns.Print(L.BOUNTY_POSTED, Bounties.Label(entry), Bounties.Reward(entry))
+  local sent = send(Bounties.Encode(entry, true))
+  local message = string.format(sent and L.BOUNTY_POSTED or L.BOUNTY_LOCAL, Bounties.Label(entry), Bounties.Reward(entry))
+  ns.Print(message)
   refresh(entry)
-  return entry
+  return entry, message
 end
 
 --- Est-ce moi qui ai posé cette prime ? En jeu avec ce personnage, ou sur le site sous mon nom.
@@ -303,12 +309,13 @@ function Bounties.CancelEntry(entry)
     return false
   end
   entry.cancelled = ns.now()
-  send(Bounties.Encode(entry, false))
-  ns.Print(L.BOUNTY_CANCELLED, Bounties.Label(entry))
+  local sent = send(Bounties.Encode(entry, false))
+  local message = string.format(sent and L.BOUNTY_CANCELLED or L.BOUNTY_CANCEL_LOCAL, Bounties.Label(entry))
+  ns.Print(message)
   if ns.MapUI and ns.MapUI.RemoveBounty then ns.MapUI.RemoveBounty(entry.id) end
   if ns.Nameplates then ns.Nameplates.Refresh() end
   notify()
-  return true
+  return true, message
 end
 
 --- Le nom du joueur adverse ciblé, ou celui de sa guilde (`guild`) ; nil et la raison si la cible ne convient
@@ -359,7 +366,7 @@ end
 
 --- Demande confirmation puis pose une prime (la commande, et l'onglet Primes de /mf). Renvoie vrai si la
 --- question est posée ; sinon faux et la raison, dite aussi dans le chat.
-function Bounties.Ask(name, gold, max, kind)
+function Bounties.Ask(name, gold, max, kind, done)
   local function refuse(text)
     ns.Print(text)
     return false, text
@@ -378,17 +385,31 @@ function Bounties.Ask(name, gold, max, kind)
   local label = guild and string.format(L.BOUNTY_GUILD_LABEL, name) or name
   if mine(name, kind) then return refuse(string.format(L.BOUNTY_ALREADY, label)) end
   if not (ns.UI and ns.UI.ShowDialog) then
-    Bounties.Post(name, gold, max, kind)
-    return true
+    local entry, message = Bounties.Post(name, gold, max, kind)
+    if done then done(entry, message or L.BOUNTY_FAILED) end
+    return entry ~= nil, message
   end
   ns.UI.Dialogs.WFG_BOUNTY = ns.UI.Dialogs.WFG_BOUNTY or {
     button1 = L.BOUNTY_CONFIRM_YES,
     button2 = L.BOUNTY_CONFIRM_NO,
-    OnAccept = function(_, data) Bounties.Post(data.name, data.gold, data.max, data.kind) end,
+    OnAccept = function(_, data)
+      local entry, message
+      if mine(data.name, data.kind) then
+        message = string.format(L.BOUNTY_ALREADY, data.name)
+        ns.Print(message)
+      else
+        entry, message = Bounties.Post(data.name, data.gold, data.max, data.kind)
+      end
+      if data.done then data.done(entry, message or L.BOUNTY_FAILED) end
+    end,
+    OnDismiss = function(_, data) if data.done then data.done(nil, nil) end end,
   }
   local text = string.format(max > 1 and L.BOUNTY_CONFIRM_MANY or L.BOUNTY_CONFIRM_ONE, gold, label, max, gold * max)
   if guild then text = text .. "\n\n" .. L.BOUNTY_CONFIRM_GUILD end
-  ns.UI.ShowDialog("WFG_BOUNTY", text, { name = name, gold = gold, max = max, kind = kind })
+  local queued = ns.UI.ShowDialog("WFG_BOUNTY", text, {
+    name = name, gold = gold, max = max, kind = kind, done = done, dismissLabel = done and L.BOUNTY_EDIT,
+  })
+  if not queued then return refuse(L.BOUNTY_PENDING) end
   return true
 end
 

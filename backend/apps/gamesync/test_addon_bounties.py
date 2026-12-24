@@ -407,6 +407,9 @@ class TestTab:
         mf("primes")
         panel = g.WoWForeverGuildeBounties
         assert panel.shown is True and g._NS.UI.Shown("bounties") is True
+        assert not panel.editor.shown
+        self.click(panel.edit)
+        assert panel.editor.shown
         return lua, g, mf, panel
 
     def click(self, button):
@@ -431,14 +434,45 @@ class TestTab:
         self.click(panel.post)
         ask = popup(g)
         assert "50 po par kill sur Garrosh Hurlenfer" in ask.message and "150 po au plus" in ask.message
-        assert "Confirme" in panel.status.text and (panel.name.text, panel.kills.text) == ("", "1")
-        g._NS.UI.Dialogs.WFG_BOUNTY.OnAccept(None, ask.data)
-        ask.Hide(ask)
+        assert "Confirme" in panel.status.text and panel.post.enabled is False
+        self.click(ask.buttons[1])
+        assert (panel.name.text, panel.gold.text, panel.kills.text) == ("", "", "1")
+        assert panel.post.enabled and not panel.editor.shown and "Annonce envoyée" in panel.status.text
         g._ADVANCE(3)
         (line,) = g._NS.BountiesUI.Lines().values()
         assert "Garrosh Hurlenfer" in line.cells[1] and "50 po par kill" in line.cells[2]
-        assert "annuler" in line.cells[5] and panel.empty.shown is False
+        assert panel.empty.shown is False
         assert sent(g, "B")[-1].split("\t")[6:9] == ["Garrosh Hurlenfer", "50", "3"]
+
+    def test_edit_after_confirmation_preserves_draft_and_recomputes_the_price(self):
+        lua, g, mf, panel = self.open()
+        panel.name.text, panel.gold.text, panel.kills.text = "Rival", "25", "3"
+        panel.gold.scripts.OnTextChanged(panel.gold, True)
+        assert "75 po maximum" in panel.total.text
+        self.click(panel.post)
+        assert popup(g).buttons[2].text == "Modifier"
+        self.click(popup(g).buttons[2])
+        assert panel.editor.shown and panel.post.enabled and not panel.status.text
+        assert (panel.name.text, panel.gold.text, panel.kills.text) == ("Rival", "25", "3")
+        assert bounties(g) == {} and sent(g, "B") == []
+        panel.kills.text = "2"
+        panel.kills.scripts.OnTextChanged(panel.kills, True)
+        assert "50 po maximum" in panel.total.text
+        self.click(panel.post)
+        g._GUILD = False
+        self.click(popup(g).buttons[1])
+        assert len(bounties(g)) == 1 and sent(g, "B") == []
+        assert "localement" in panel.status.text and "non envoyée" in chat(g)[-1]
+
+    def test_two_confirmations_in_the_same_second_keep_both_bounties(self):
+        lua, g, mf, panel = self.open()
+        for name in ("Rival", "Ennemi"):
+            g._NS.BountiesUI.Prefill(name, False)
+            panel.gold.text = "15"
+            self.click(panel.post)
+            self.click(popup(g).buttons[1])
+        assert {entry.name for entry in bounties(g).values()} == {"Rival", "Ennemi"}
+        assert len({line.split("\t")[2] for line in sent(g, "B")}) == 2
 
     def test_the_guild_box_takes_the_guild_of_my_target(self):
         lua, g, mf, panel = self.open()
@@ -461,24 +495,19 @@ class TestTab:
         jaina_posts(lua, g)
         g._ADVANCE(3)
         (line,) = g._NS.BountiesUI.Lines().values()
-        assert "Jaina Portvaillant" in line.cells[3] and line.cells[5] == ""
-        # Celle d'une autre ne s'annule pas d'un clic.
-        row = next(
-            f for f in g._FRAMES.values() if f.entry and f.entry.id == line.entry.id and f.scripts.OnClick
-        )
-        self.click(row)
-        assert popup(g) is None
+        assert "Jaina Portvaillant" in line.cells[3]
+        row = next(f for f in g._FRAMES.values() if f.entry and f.entry.id == line.entry.id and f.cancel)
+        assert not row.cancel.shown and row.scripts.OnClick is None
         mf("prime Sylvanas 80")
         ask = popup(g)
         g._NS.UI.Dialogs.WFG_BOUNTY.OnAccept(None, ask.data)
         ask.Hide(ask)
         g._ADVANCE(3)
         first, second = g._NS.BountiesUI.Lines().values()  # les plus fortes d'abord
-        assert "Sylvanas" in first.cells[1] and "annuler" in first.cells[5]
-        mine = next(
-            f for f in g._FRAMES.values() if f.entry and f.entry.id == first.entry.id and f.scripts.OnClick
-        )
-        self.click(mine)
+        assert "Sylvanas" in first.cells[1]
+        mine = next(f for f in g._FRAMES.values() if f.entry and f.entry.id == first.entry.id and f.cancel)
+        assert mine.cancel.shown and mine.scripts.OnClick is None
+        self.click(mine.cancel)
         ask = popup(g)
         assert ask.which == "WFG_BOUNTY_CANCEL" and "Annuler ta prime sur Sylvanas" in ask.message
         g._NS.UI.Dialogs.WFG_BOUNTY_CANCEL.OnAccept(None, ask.data)
