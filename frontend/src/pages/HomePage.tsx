@@ -5,12 +5,12 @@ import { rewardParts } from "@/api/bounties";
 import type { UpcomingEvent } from "@/api/client";
 import { activePollsQuery, highlightsQuery, upcomingEventsQuery } from "@/api/hooks";
 import { useGuild } from "@/api/guild";
-import { EventRow, RoleSummary, SignupBadge, EventVista } from "@/components/EventBits";
+import { EventCapacity, EventRow, EventVista } from "@/components/EventBits";
 import { Icon, type IconName } from "@/components/Icon";
 import { LaunchCountdown } from "@/components/LaunchCountdown";
 import { TitleCards } from "@/components/TitleBadges";
 import { Card, Skeleton } from "@/components/ui";
-import { confirmedLabel, EVENT_KIND_LABEL, eventDay, formatTime } from "@/lib/events";
+import { EVENT_KIND_LABEL, eventDay, formatTime } from "@/lib/events";
 import { formatRemaining } from "@/lib/game";
 import { launchPhase } from "@/lib/launch";
 import city from "@/assets/bg.webp";
@@ -46,7 +46,7 @@ function Spotlight({ event, pending }: { event?: UpcomingEvent; pending: number 
   const guild = useGuild();
   const to = event ? `/agenda/${event.id}` : "/agenda/nouveau";
   return (
-    <section className="spotlight">
+    <section className={event ? "spotlight event-scene" : "spotlight"}>
       {event ? (
         <EventVista event={event} />
       ) : (
@@ -107,13 +107,7 @@ function Spotlight({ event, pending }: { event?: UpcomingEvent; pending: number 
           </Link>
         </div>
       </div>
-      {event && (
-        <div className="capacity">
-          {(event.my_signup || !event.signups_open) && <SignupBadge event={event} />}
-          <strong>{confirmedLabel(event)}</strong>
-          <RoleSummary event={event} />
-        </div>
-      )}
+      {event && <EventCapacity event={event} />}
     </section>
   );
 }

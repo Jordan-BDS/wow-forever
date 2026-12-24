@@ -1,7 +1,57 @@
 import { render, screen } from "@testing-library/react";
 import type { GuildEvent } from "@/api/client";
 import { confirmedLabel, eventDay } from "@/lib/events";
-import { SignupBadge, RoleSummary } from "./EventBits";
+import { EventThumb, EventVista, SignupBadge, RoleSummary } from "./EventBits";
+
+describe("illustrations des sorties", () => {
+  it.each([
+    "barrow-deeps",
+    "hyjal-summit",
+    "onyxia",
+    "blackrock-depths",
+    "lower-blackrock-spire",
+    "upper-blackrock-spire",
+    "dire-maul",
+    "scholomance",
+    "stratholme",
+    "blackmaw-hold",
+    "shapers-terrace",
+    null,
+  ])("associe la bannière et la miniature à %s", (instance) => {
+    const kind = !instance
+      ? "social"
+      : ["barrow-deeps", "hyjal-summit", "onyxia"].includes(instance)
+        ? "raid"
+        : "dungeon";
+    const event = { instance, kind, title: "Soirée de guilde" } as GuildEvent;
+    const { container } = render(
+      <>
+        <EventVista event={event} />
+        <EventThumb event={event} />
+      </>,
+    );
+    const [banner, thumb] = container.querySelectorAll("img");
+    const file = (instance ?? "camp") + ".webp";
+    expect(banner.getAttribute("src")).toContain("/hd/" + file);
+    expect(banner.getAttribute("srcset")).toContain("/compact/" + file);
+    expect(banner.getAttribute("srcset")).toContain("1280w");
+    expect(thumb.getAttribute("src")).toContain("/thumb/" + file);
+    expect(thumb).toHaveAttribute("loading", "lazy");
+    expect(thumb).not.toHaveAttribute("srcset");
+  });
+
+  it("actualise l’aperçu et conserve le visuel générique des donjons de progression", () => {
+    const { container, rerender } = render(<EventVista event={{ kind: "dungeon", instance: "" }} preview />);
+    const image = container.querySelector("img")!;
+    expect(image.src).toContain("camp.webp");
+    rerender(<EventVista event={{ kind: "dungeon", instance: "blackmaw-hold" }} preview />);
+    expect(image.src).toContain("/compact/blackmaw-hold.webp");
+    expect(image).not.toHaveAttribute("srcset");
+    rerender(<EventVista event={{ kind: "dungeon", instance: "deadmines" }} preview />);
+    expect(image.src).toContain("valley.svg");
+    expect(image).not.toHaveAttribute("srcset");
+  });
+});
 
 describe("présences et placement", () => {
   const event = {

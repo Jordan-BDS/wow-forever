@@ -1,7 +1,7 @@
 import { Icon } from "@/components/Icon";
 import { useMutation } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useLocation, useSearchParams } from "react-router";
 import {
   api,
@@ -14,7 +14,7 @@ import {
 } from "@/api/client";
 import { KEYS, useCharacters, useEvent, useGameData, useInvalidate } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
-import { EventThumb, RoleSummary, SignupBadge } from "@/components/EventBits";
+import { EventCapacity, EventVista, RoleSummary } from "@/components/EventBits";
 import { ClassDot, ClassName, GameRoleTag } from "@/components/game";
 import { Button, Card, Field, Input, Select, PageSkeleton, Textarea, Pill } from "@/components/ui";
 import {
@@ -52,6 +52,14 @@ function EventDetail({ event }: { event: GuildEvent }) {
   const refresh = () => invalidate(KEYS.events);
   const [params] = useSearchParams();
   const answering = params.has("repondre");
+  const response = useRef<HTMLDivElement>(null);
+  function showResponse() {
+    response.current?.focus({ preventScroll: true });
+    response.current?.scrollIntoView({ block: "start" });
+  }
+  useEffect(() => {
+    if (answering) showResponse();
+  }, [answering]);
   const origin = useLocation().state;
   const fromHome = origin?.fromHome === true;
   async function answered() {
@@ -112,31 +120,47 @@ function EventDetail({ event }: { event: GuildEvent }) {
 
   return (
     <>
-      <Link
-        to={fromHome ? "/" : "/agenda" + (origin?.agenda ? "?" + origin.agenda : "")}
-        className="mb-4 inline-flex items-center gap-2 text-sm"
-      >
-        <Icon name="back" size={15} />
-        {fromHome ? "Accueil" : "Agenda"}
-      </Link>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <EventThumb event={event} />
-        <div className="min-w-[150px] flex-1">
-          <h1 className="text-2xl sm:text-3xl">{event.title}</h1>
-          <p className="text-sm text-muted">
-            {formatLongDate(event.starts_at)} à {formatTime(event.starts_at)}
-            {event.ends_at && " → " + formatTime(event.ends_at)} · {EVENT_KIND_LABEL[event.kind]}
-            {event.min_level && " · Niveau " + event.min_level} · Par{" "}
-            <Link to={`/membres/${event.organizer.id}`}>{event.organizer.display_name}</Link>
+      <section className="spotlight event-scene event-detail mb-4">
+        <EventVista event={event} />
+        <div className="story">
+          <div className="eyebrow">
+            <Icon name="swords" /> Fiche de sortie
+          </div>
+          <h1>{event.title}</h1>
+          <div className="spot-meta">
+            <time dateTime={event.starts_at}>
+              <Icon name="calendar" size={16} className="text-gold" />
+              {formatLongDate(event.starts_at)} à {formatTime(event.starts_at)}
+              {event.ends_at && " → " + formatTime(event.ends_at)}
+            </time>
+            <span>
+              {EVENT_KIND_LABEL[event.kind]} {event.max_size}
+            </span>
+            {event.min_level && <span>Niveau {event.min_level}</span>}
+          </div>
+          <p className="text-xs">
+            Par <Link to={`/membres/${event.organizer.id}`}>{event.organizer.display_name}</Link>
+            {event.signups_open &&
+              " · Clôture le " + formatDateTime(event.signup_deadline ?? event.starts_at)}
           </p>
-          <p className="text-sm text-muted">
-            {event.signups_open
-              ? "Clôture · " + formatDateTime(event.signup_deadline ?? event.starts_at)
-              : "Inscriptions closes"}
-          </p>
+          <div className="story-actions">
+            {event.signups_open && (
+              <Button type="button" onClick={showResponse}>
+                <Icon name="accept" />
+                {event.my_signup ? "Modifier ma réponse" : "Répondre"}
+              </Button>
+            )}
+            <Link
+              to={fromHome ? "/" : "/agenda" + (origin?.agenda ? "?" + origin.agenda : "")}
+              className="action action-ghost"
+            >
+              <Icon name="back" size={15} />
+              {fromHome ? "Accueil" : "Agenda"}
+            </Link>
+          </div>
         </div>
-        <SignupBadge event={event} />
-      </div>
+        <EventCapacity event={event} />
+      </section>
       <details className="mb-3 text-sm">
         <summary className="mb-3 w-fit text-sm text-gold">
           {canManage ? "Gestion de la sortie" : "Options de la sortie"}
@@ -214,7 +238,7 @@ function EventDetail({ event }: { event: GuildEvent }) {
       {error && <p className="mb-4 text-sm text-danger">{error}</p>}
 
       <div className="review-split mb-5">
-        <div className="space-y-2">
+        <div ref={response} tabIndex={-1} className="scroll-mt-28 space-y-2">
           <SignupWidget event={event} onChange={answered} />
         </div>
         <Card className="space-y-4 text-sm">

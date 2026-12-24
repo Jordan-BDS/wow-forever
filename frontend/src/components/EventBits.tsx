@@ -45,27 +45,80 @@ export function StatusBadge({ status }: { status: GuildEvent["effective_status"]
   );
 }
 
-function eventArt(event: EventCard) {
-  if (event.instance === "onyxia" || event.instance === "blackwing-lair") return dragon;
-  return { raid, dungeon, pvp, social }[event.kind];
+type Destination = Pick<GuildEvent, "kind" | "instance">;
+
+// Vite résout les URL à la compilation. Seul le fichier choisi par le navigateur est téléchargé.
+const illustrations = import.meta.glob<string>("../assets/instances/*/*.webp", {
+  eager: true,
+  import: "default",
+  query: "?no-inline",
+});
+
+// Point d'intérêt à garder visible dans la bannière panoramique et les petites vignettes.
+const focus: Record<string, string> = {
+  "hyjal-summit": "50% 23%",
+  onyxia: "38% 33%",
+  "blackrock-depths": "44% 25%",
+  "lower-blackrock-spire": "30% 45%",
+  "upper-blackrock-spire": "50% 13%",
+  scholomance: "56% 35%",
+  stratholme: "58% 28%",
+  "blackmaw-hold": "52% 18%",
+  "shapers-terrace": "50% 28%",
+  camp: "44% 58%",
+};
+
+function eventArt({ kind, instance }: Destination) {
+  const key = instance || "camp";
+  const image = (size: "hd" | "compact" | "thumb") =>
+    illustrations[`../assets/instances/${size}/${key}.webp`];
+  const hd = image("hd");
+  const compact = image("compact");
+  const thumb = image("thumb");
+  if (hd && compact && thumb) {
+    return {
+      hd,
+      compact,
+      thumb,
+      position: focus[key] ?? "50% 50%",
+    };
+  }
+  // Donjons de progression, champs de bataille et anciennes sorties.
+  return {
+    hd: kind === "raid" ? raid : valley,
+    thumb: instance === "blackwing-lair" ? dragon : { raid, dungeon, pvp, social }[kind],
+  };
 }
 
-export function EventVista({ event }: { event: EventCard }) {
+export function EventVista({ event, preview = false }: { event: Destination; preview?: boolean }) {
+  const art = eventArt(event);
+  const responsive = !preview && art.compact;
   return (
     <img
-      className={clsx(
-        "vista",
-        event.kind === "pvp" && "hue-rotate-45",
-        event.instance === "onyxia" && "-hue-rotate-15",
-      )}
+      className={clsx("vista", event.kind === "pvp" && !art.compact && "hue-rotate-45")}
       alt=""
-      fetchPriority="high"
-      src={event.kind === "raid" ? raid : valley}
+      style={{ objectPosition: art.position }}
+      fetchPriority={preview ? "auto" : "high"}
+      loading={preview ? "lazy" : "eager"}
+      sizes={responsive ? "(max-width: 705px) 100vw, (max-width: 1180px) 68vw, 780px" : undefined}
+      srcSet={responsive ? `${art.compact} 768w, ${art.hd} 1280w` : undefined}
+      src={preview && art.compact ? art.compact : art.hd}
     />
   );
 }
-export function EventThumb({ event }: { event: EventCard }) {
-  return <img className="event-thumb" src={eventArt(event)} alt="" />;
+
+export function EventThumb({ event }: { event: Destination }) {
+  const art = eventArt(event);
+  return (
+    <img
+      className="event-thumb"
+      src={art.thumb}
+      style={{ objectPosition: art.position }}
+      loading="lazy"
+      decoding="async"
+      alt=""
+    />
+  );
 }
 
 export function SignupBadge({ event }: { event: EventCard }) {
@@ -116,6 +169,16 @@ export function RoleSummary({ event, expanded = false }: { event: EventCard; exp
           </div>
         );
       })}
+    </div>
+  );
+}
+
+export function EventCapacity({ event }: { event: EventCard }) {
+  return (
+    <div className="capacity">
+      {(event.my_signup || !event.signups_open) && <SignupBadge event={event} />}
+      <strong>{confirmedLabel(event)}</strong>
+      <RoleSummary event={event} />
     </div>
   );
 }

@@ -99,6 +99,20 @@ def test_instances_are_seeded_with_default_needs(as_user, member):
     assert wsg["default_tanks"] is None
 
 
+def test_forever_dungeons_in_agenda(as_user, member):
+    seed()
+    seed()
+    instances = as_user(member).get("/api/gamedata/").data["instances"]
+    dungeons = [i for i in instances if i["kind"] == "dungeon" and i["is_forever"]]
+    assert [(i["slug"], i["name"], i["min_level"]) for i in dungeons] == [
+        ("blackmaw-hold", "Repaire des Noiregueules", 55),
+        ("shapers-terrace", "Terrasse du Façonneur", 58),
+    ]
+    for dungeon in dungeons:
+        assert (dungeon["size"], dungeon["recommended_level"]) == (5, 60)
+        assert (dungeon["default_tanks"], dungeon["default_heals"], dungeon["default_dps"]) == (1, 1, 3)
+
+
 SAMPLE = Path(__file__).resolve().parent / "fixtures" / "wago_sample"
 
 

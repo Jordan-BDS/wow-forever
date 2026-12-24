@@ -4,6 +4,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import { api, fieldErrors, type EventKind, type GuildEvent } from "@/api/client";
 import { KEYS, useEvent, useGameData, useInvalidate } from "@/api/hooks";
 import { useCurrentUser } from "@/auth/useCurrentUser";
+import { EventVista } from "@/components/EventBits";
 import { Button, Card, Field, Input, PageTitle, Select, Spinner } from "@/components/ui";
 import { EVENT_KINDS, EVENT_KIND_LABEL, instancesFor } from "@/lib/events";
 import { parisISO, parisInput as toLocalInput } from "@/lib/paris";
@@ -166,8 +167,8 @@ function EventForm({
   const onInstanceChange = (slug: string) => {
     const instance = instances.find((i) => i.slug === slug);
     const patch: Partial<FormState> = { instance: slug };
+    if (!form.title.trim() || form.title === currentName) patch.title = instance?.name ?? "";
     if (instance) {
-      if (!form.title.trim() || form.title === currentName) patch.title = instance.name;
       patch.max_size = String(instance.size);
       patch.need_tanks = str(instance.default_tanks);
       patch.need_heals = str(instance.default_heals);
@@ -228,6 +229,13 @@ function EventForm({
               <FieldError message={errors.instance} />
             </Field>
           </div>
+          <section className="spotlight event-preview">
+            <EventVista event={form} preview />
+            <div>
+              <span className="eyebrow">Aperçu · {EVENT_KIND_LABEL[form.kind]}</span>
+              <h3>{form.title || currentName || "Départ à préciser"}</h3>
+            </div>
+          </section>
           <Field label="Titre">
             <Input
               value={form.title}
@@ -327,10 +335,7 @@ function EventForm({
 
         <Card className="space-y-3 lg:col-span-2 bg-gradient-to-r from-surface-2 to-surface">
           <div className="between">
-            <div>
-              <span className="eyebrow">Aperçu · {EVENT_KIND_LABEL[form.kind]}</span>
-              <h2 className="sheet-title">{form.title || "Départ à préciser"}</h2>
-            </div>
+            <h2 className="sheet-title">Composition prévue</h2>
             <p>{form.starts_at.split("T").join(" · ")} · Paris</p>
           </div>
           <div className="between">
