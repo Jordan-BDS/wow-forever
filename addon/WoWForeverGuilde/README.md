@@ -65,6 +65,13 @@ transporte le code jusqu'au site.
     la minute remplace la même entrée.
   - **Guilde** (`/mf qui`), **Wanted** (`/mf wanted`) et **Primes** (`/mf primes`) utilisent les listes communes
     décrites plus bas. Depuis Wanted, « Poser une prime » reprend le nom de l’ennemi.
+  - **Métiers** (`/mf metiers`) propose le tri par nom ou par rareté croissante et décroissante dans **Recettes**
+    et **Manquantes**. La couleur du nom et le libellé de la fiche indiquent la qualité du plan ou de la formule
+    qui enseigne le sort. Les raretés inconnues restent à la fin des deux tris par rareté. À qualité égale,
+    l’ordre alphabétique du catalogue est conservé. Le choix est mémorisé pour le compte.
+    Pour actualiser les identifiants et qualités de `Data.lua`, mettre à jour les versions de client dans
+    `backend/scripts/build_recipe_quality.py`, puis lancer `uv run python -m scripts.build_recipe_quality`
+    depuis `backend/`. Les tables de wago.tools sont mises en cache dans `data/wago/`.
   - **Collecte** (`/mf collecte`) affiche les personnages du compte et l’état des lectures du personnage
     connecté. Le bouton d’inclusion ouvre le réglage individuel. « Export manuel » (`/mf export`) génère
     et sélectionne le code. L’addon indique la dernière écriture locale, le compagnon gère l’envoi au site.

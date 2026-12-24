@@ -2,6 +2,7 @@
 local _, ns = ...
 local W = {}
 ns.Workshop = W
+local sortedRecipes = {}
 
 function W.Text(value)
   return (tostring(value or ""):gsub("|", "||"):gsub("[%c]", " "))
@@ -69,6 +70,7 @@ function W.Load()
   db.craftQueue = db.craftQueue or {}
   local book = db.workshop
   W.book = book
+  sortedRecipes = {}
   W.jobs, W.characters, W.professions, W.recipes, W.players = {}, {}, {}, {}, {}
   if not book then return end
   reconcile(db, book)
@@ -106,6 +108,32 @@ function W.Load()
       if #entry.people > 0 then job.known = job.known + 1 end
     end
   end
+end
+
+-- Le catalogue est déjà alphabétique. Regrouper les recettes par qualité conserve cet ordre à
+-- égalité et évite de retrier à chaque mise à jour des présences ou de la recherche.
+function W.Recipes(order)
+  if order ~= "rare" and order ~= "common" then return W.book.recipes end
+  if sortedRecipes[order] then return sortedRecipes[order] end
+  local groups, grades, unknown = {}, {}, {}
+  for _, recipe in ipairs(W.book.recipes) do
+    local grade = ns.Data.PLAN_QUALITY[recipe.id]
+    if grade and not groups[grade] then
+      groups[grade] = {}
+      grades[#grades + 1] = grade
+    end
+    local group = groups[grade] or unknown
+    group[#group + 1] = recipe
+  end
+  table.sort(grades)
+  local result = {}
+  for i = 1, #grades do
+    local grade = grades[order == "rare" and #grades - i + 1 or i]
+    for _, recipe in ipairs(groups[grade]) do result[#result + 1] = recipe end
+  end
+  for _, recipe in ipairs(unknown) do result[#result + 1] = recipe end
+  sortedRecipes[order] = result
+  return result
 end
 
 function W.Refresh()

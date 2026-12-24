@@ -1,5 +1,6 @@
 """Aller-retour depuis un catalogue Django jusqu'au vrai code produit par Lua 5.1."""
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -21,6 +22,95 @@ pytestmark = pytest.mark.django_db
 
 def click(b):
     b.scripts.OnClick(b)
+
+
+def colored_text(field):
+    """WoW affiche le code tel quel si la balise de couleur est mal formée."""
+    match = re.fullmatch(r"\|c[0-9a-fA-F]{8}(.*?)\|r", field.text)
+    assert match, field.text
+    return match[1]
+
+
+def test_plan_quality_sort_keeps_filters_and_puts_unknowns_last():
+    lua = boot()
+    g = lua.globals()
+    # Ordre du catalogue, deux formules vertes, un sort sans plan et un sort ambigu.
+    spells = [999991, 7793, 20034, 435481, 448624, 1231128, 1277781, 9513]
+    recipes = [
+        {
+            "id": spell,
+            "name": f"Enchantement {i}",
+            "job": 1,
+            "makers": [1] if i in (0, 2, 3) else [],
+            "reagents": [],
+        }
+        for i, spell in enumerate(spells)
+    ]
+    book = {
+        "jobs": [{"id": 1, "name": "Enchantement", "slug": "enchanting"}],
+        "characters": [
+            {
+                "id": 1,
+                "owner": 2,
+                "name": "Jaina",
+                "guid": "Player-1-00000JAI",
+                "class": "mage",
+                "jobs": [{"job": 1, "skill": 300, "read": g._CLOCK.now}],
+            }
+        ],
+        "recipes": recipes,
+        "orders": [],
+        "account": 1,
+        "at": g._CLOCK.now,
+        "maxAge": 3600,
+    }
+    g.WoWForeverGuildeDB = lua.table_from({"workshop": book}, recursive=True)
+    login(lua)
+    g.SlashCmdList.WOWFOREVERGUILDE("metiers")
+    panel = g.WoWForeverGuildeWorkshop
+    assert panel.sort.text == "Nom (A-Z)" and panel.info.title.text == "Enchantement 0"
+    assert "inconnue" in panel.info.grade.text
+
+    def choose(order):
+        click(panel.sort)
+        assert panel.sortList.shown and not panel.jobList.shown
+        click(panel.sortOptions[order])
+        assert not panel.sortList.shown
+
+    click(panel.next)
+    click(panel.job)
+    choose("rare")
+    assert "Légendaire" in panel.info.grade.text and panel.page.text == "1 / 2"
+    assert [colored_text(panel.lines[i].title) for i in range(1, 7)] == [
+        f"Enchantement {i}" for i in (6, 3, 5, 2, 4, 1)
+    ]
+    assert panel.lines[7].title.text == "Enchantement 0"
+    click(panel.next)
+    assert panel.info.title.text == "Enchantement 7" and "inconnue" in panel.info.grade.text
+    choose("common")
+    assert colored_text(panel.lines[1].title) == "Enchantement 1"
+    assert panel.lines[7].title.text == "Enchantement 0"
+    click(panel.quick)
+    assert panel.count.text == "3 recettes" and panel.info.title.text == "Enchantement 2"
+    choose("rare")
+    assert panel.count.text == "3 recettes" and "Épique" in panel.info.grade.text
+    panel.search.SetText(panel.search, "enchantement 2")
+    panel.search.scripts.OnTextChanged(panel.search, True)
+    g._ADVANCE(1)
+    choose("name")
+    assert panel.count.text == "1 recette" and "Inhabituel" in panel.info.grade.text
+    click(panel.tabs[3])
+    choose("rare")
+    assert panel.count.text == "5 recettes" and "Légendaire" in panel.info.grade.text
+    click(panel.tabs[2])
+    assert not panel.sort.shown and not panel.info.grade.shown
+    click(panel.tabs[4])
+    assert not panel.sort.shown
+    click(panel.tabs[1])
+    assert panel.sort.shown and panel.sort.text == "Rareté décroissante"
+    assert g.WoWForeverGuildeDB.settings.recipeSort == "rare"
+    assert g.WoWForeverGuildeDB.workshop.recipes[1].id == 999991
+    assert not list(g.WoWForeverGuildeDB.errors.values())
 
 
 def test_missing_and_empty_catalogues_have_different_recovery_steps(member):
@@ -68,6 +158,7 @@ def test_workshop_roundtrip(world, member, other_member, as_user):  # noqa: F811
     panel.search.scripts.OnTextChanged(panel.search, True)
     g._ADVANCE(1)
     assert "mana majeure" in panel.info.title.text
+    assert colored_text(panel.lines[1].value) == "0 / 1"
     click(panel.main)
     form = g.WoWForeverGuildeCraft
     form.qty.SetText(form.qty, "5")
@@ -215,6 +306,12 @@ def test_enchant_reagents_and_contact_via_alt(world, member, other_member):  # n
     g.SlashCmdList.WOWFOREVERGUILDE("metiers")
     panel = g.WoWForeverGuildeWorkshop
     assert "Croisé" in panel.info.title.text
+    assert panel.job.text == "Enchantement"
+    click(panel.job)
+    assert panel.jobList.shown
+    click(panel.job)
+    assert not panel.jobList.shown
+    assert colored_text(panel.lines[1].value) == "1 / 1"
     assert "Sur Jaina" in panel.info.lines[1].name.text
     click(panel.info.lines[1].click)
     assert g._OPEN_CHAT.startswith("/w Jaina-Forever ") and "Croisé" in g._OPEN_CHAT
@@ -226,6 +323,7 @@ def test_enchant_reagents_and_contact_via_alt(world, member, other_member):  # n
     lua.execute("GetItemCount = function(id,bank) assert(not bank) return 1 end")
     click(form.presets.bags)
     assert form.lines[1].give.text == "1" and form.lines[1].rest.text == "1"
+    assert colored_text(form.lines[1].missing) == "1"
     click(form.presets.all)
     assert form.lines[1].give.text == "2"
     click(form.presets.none)

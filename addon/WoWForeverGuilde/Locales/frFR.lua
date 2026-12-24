@@ -377,6 +377,8 @@ ns.CHANGELOG = {
     "La dernière victoire honorable s’affiche au centre. Les précédentes restent dans le fil de combat.",
     "Les SOS et les primes repérées passent en priorité. Les phrases complètes restent dans l’historique.",
     "Tape /mf annonces pour déplacer les annonces, régler leur taille et tester chaque style.",
+    "Dans Métiers, clique sur « Nom (A-Z) » pour trier les recettes par rareté du plan ou de la formule.",
+    "Les compteurs de Métiers affichent les bonnes couleurs et le sélecteur de métier retrouve sa flèche.",
   } },
   { version = "0.9.1", notes = {
     "Le tabard de guilde apparaît sur la minicarte, les fenêtres et la liste des addons. Relance WoW pour charger l’icône.",

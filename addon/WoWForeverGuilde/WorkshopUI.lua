@@ -1,15 +1,28 @@
 -- Fenêtre 700 × 512 de /mf. Les listes sont paginées et les lignes réutilisées.
 local _, ns = ...
 local UI, W = ns.UI, ns.Workshop
-local gold, dim, green, red = "|cffffd17a", "|ffb4c5c3", "|ff80e7a6", "|ffff9f80"
+local gold, dim, green, red = "ffd17a", "b4c5c3", "80e7a6", "ff9f80"
 local inset = { .045, .08, .09 }
 local pages = { "Recettes", "Artisans", "Manquantes", "Demandes" }
+local sortNames = { name = "Nom (A-Z)", rare = "Rareté décroissante", common = "Rareté croissante" }
+local grades = {
+  [0] = { "9d9d9d", "Médiocre" }, { "ffffff", "Commun" }, { "1eff00", "Inhabituel" },
+  { "0070dd", "Rare" }, { "a335ee", "Épique" }, { "ff8000", "Légendaire" },
+}
 local labels = { open = "Ouverte", taken = "Prise en charge", delivered = "Livrée", cancelled = "Annulée",
   create = "Nouvelle demande", take = "Prendre", release = "Rendre", deliver = "Livrer", cancel = "Annuler" }
 local general = { all = "Tous fournis", partial = "Une partie", none = "Aucun" }
 local view, job, first, selected, quick, offset = 1, nil, 1, nil, false, 1
 local panel, edit, render, detail, editor, confirm, selectView
 local text = W.Text
+
+local function colored(rgb, value)
+  return "|cff" .. rgb .. value .. "|r"
+end
+
+local function planGrade(recipe)
+  return grades[ns.Data.PLAN_QUALITY[recipe.id]]
+end
 
 local function at(f, x, y)
   f:SetPoint("TOPLEFT", x, -y)
@@ -19,6 +32,13 @@ end
 local function button(parent, label, x, y, width, click, style)
   local b = at(UI.MakeButton(parent, label, width, style), x, y)
   b:SetScript("OnClick", click)
+  return b
+end
+
+local function dropdown(parent, x, width, click)
+  local b = button(parent, "", x, 70, width, click)
+  local arrow = UI.Icon(b, "arrow", width - 26, 4, 18)
+  if arrow.SetRotation then arrow:SetRotation(-math.pi / 2) end
   return b
 end
 
@@ -63,8 +83,8 @@ local function itemIcon(texture, id)
 end
 
 local function amount(row)
-  if not row.bags then return dim .. "?|r" end
-  return (row.missing == 0 and green or row.bags == 0 and red or gold) .. row.bags .. "|r"
+  if not row.bags then return colored(dim, "?") end
+  return colored(row.missing == 0 and green or row.bags == 0 and red or gold, row.bags)
 end
 
 local function makerName(c)
@@ -72,9 +92,9 @@ local function makerName(c)
 end
 
 local function online(c)
-  if W.online[c.id] then return green .. "En ligne|r" end
+  if W.online[c.id] then return colored(green, "En ligne") end
   local alt = W.Peer(c)
-  return alt and green .. "Sur " .. text(alt.name) .. "|r" or dim .. "Hors ligne|r"
+  return alt and colored(green, "Sur " .. text(alt.name)) or colored(dim, "Hors ligne")
 end
 
 local function connectionCount(entry)
@@ -112,7 +132,7 @@ local function listRows()
           end
         end
         push({ key = a, job = a.job.id, match = W.Peer(c), search = search, name = c.name,
-          label = makerName(c) .. dim .. " · " .. text(a.job.name), right = (W.Peer(c) and green or dim) .. a.skill })
+          label = makerName(c) .. colored(dim, " · " .. text(a.job.name)), right = colored(W.Peer(c) and green or dim, a.skill) })
       end
     end
     table.sort(rows, function(a, b)
@@ -125,7 +145,8 @@ local function listRows()
       local entry = W.recipes[o.recipe]
       local name = entry and entry.recipe.name or ("Recette " .. tostring(o.recipe))
       local own = o.requester == W.book.account or o.action == "create"
-      local status = o.error and red .. "Refusée" or o.action and gold .. (o.exported and "Exportée" or "En attente") or labels[o.status]
+      local status = o.error and colored(red, "Refusée")
+        or o.action and colored(gold, o.exported and "Exportée" or "En attente") or labels[o.status]
       push({ key = o, job = entry and entry.job.id, match = own, search = name .. " " .. (o.client or ""),
         recipe = entry and entry.recipe, label = text(o.client) .. " · " .. text(name), right = status })
     end
@@ -133,7 +154,7 @@ local function listRows()
     for _, o in ipairs(ns.db.craftErrors) do order(o) end
     for _, o in ipairs(W.book.orders) do if not W.Pending(o.id) then order(o) end end
   else
-    for _, recipe in ipairs(W.book.recipes) do
+    for _, recipe in ipairs(W.Recipes(ns.db.settings.recipeSort)) do
       local e = W.recipes[recipe.id]
       if e and (not job or job == recipe.job) and (view ~= 3 or #e.people == 0) then
         local status, n = W.Status(e), connectionCount(e)
@@ -141,8 +162,8 @@ local function listRows()
         if q ~= "" then
           for _, a in ipairs(e.people) do search = search .. " " .. a.char.name end
         end
-        local right = status == "missing" and red .. "Manquante" or status == "unknown" and gold .. "À vérifier"
-          or (n > 0 and green or dim) .. n .. " / " .. #e.people
+        local right = status == "missing" and colored(red, "Manquante") or status == "unknown" and colored(gold, "À vérifier")
+          or colored(n > 0 and green or dim, n .. " / " .. #e.people)
         push({ key = e, job = recipe.job, recipe = recipe, label = text(recipe.name), right = right,
           search = search, match = (view == 3 and status == "unknown") or n > 0 })
       end
@@ -188,16 +209,16 @@ local function orderDetail(o)
   d.title:SetText((o.qty or 1) .. " × " .. text(e and e.recipe.name or o.recipe))
   d.sub:SetText(text(o.client) .. "  →  " .. text((craft or target or {}).name or "Guilde"))
   d.image:SetTexture(artwork(e and e.recipe))
-  local status = o.error and red .. "Action refusée" or o.action and gold .. labels[o.action] .. " · en attente"
-    or green .. labels[o.status]
-  d.body:SetText(status .. "|r")
+  local status = o.error and colored(red, "Action refusée") or o.action and colored(gold, labels[o.action] .. " · en attente")
+    or colored(green, labels[o.status])
+  d.body:SetText(status)
   if o.error or (o.note and o.note ~= "") then
     action(d.note, o.error and "Motif du refus" or "Lire la note", function()
       edit.current, edit.accept = nil, nil
       edit.form:Hide()
       edit.title:SetText(o.error and "Action refusée" or "Détail de la demande")
       edit.review:SetText(d.title:GetText() .. "\n" .. d.sub:GetText() .. "\n\n"
-        .. (o.error and red .. text(o.error) .. "|r\n\n" or "") .. text(o.note))
+        .. (o.error and colored(red, text(o.error)) .. "\n\n" or "") .. text(o.note))
       edit.review:Show()
       edit.problem:SetText("")
       edit.next:Hide()
@@ -271,14 +292,19 @@ end
 
 local function recipeDetail(e)
   local d, r = panel.info, e.recipe
+  local grade = planGrade(r)
+  local kind = e.job.slug == "enchanting" and "Formule" or "Plan"
+  d.grade:SetText(grade and (kind .. " · " .. colored(grade[1], grade[2])) or colored(dim, "Rareté inconnue"))
+  d.grade:Show()
   d.title:SetText(text(r.name))
   d.image:SetTexture(artwork(r))
   d.sub:SetText(text(e.job.name) .. (r.product and (" · " .. r.yieldCount .. " par fabrication") or " · en personne"))
   local status = W.Status(e)
   local rows = {}
   if status ~= "known" then
-    d.body:SetText((status == "unknown" and gold .. "À vérifier · relevé incomplet ou ancien."
-      or red .. "Manquante au dernier relevé.") .. "|r\n\n" .. e.job.known .. " / " .. e.job.total .. " recettes connues.")
+    local message = status == "unknown" and colored(gold, "À vérifier · relevé incomplet ou ancien.")
+      or colored(red, "Manquante au dernier relevé.")
+    d.body:SetText(message .. "\n\n" .. e.job.known .. " / " .. e.job.total .. " recettes connues.")
     panel.hint:SetText(e.job.people == 0 and "Aucun artisan recensé pour ce métier."
       or "Relevés absents ou anciens · " .. e.job.incomplete)
     action(panel.main, "Voir les artisans", function() selectView(2, e.job.id) end, "normal")
@@ -287,8 +313,8 @@ local function recipeDetail(e)
     for i, c in ipairs(W.Components(r, 1)) do
       if i <= 2 then summary[i] = amount(c) .. "/" .. c.need .. "  " .. text(c.name) end
     end
-    if #r.reagents > 2 then summary[3] = gold .. "+ " .. (#r.reagents - 2) .. " autres composants" end
-    d.body:SetText(#summary > 0 and table.concat(summary, "\n") or dim .. "Composants non renseignés")
+    if #r.reagents > 2 then summary[3] = colored(gold, "+ " .. (#r.reagents - 2) .. " autres composants") end
+    d.body:SetText(#summary > 0 and table.concat(summary, "\n") or colored(dim, "Composants non renseignés"))
     panel.hint:SetText(connectionCount(e) .. " / " .. #e.people .. " en ligne · sacs / requis")
     action(panel.main, e.job.slug == "enchanting" and "Demander cet enchantement" or "Demander ce craft",
       function() editor(e) end)
@@ -351,6 +377,7 @@ detail = function()
   d.link:Hide()
   d.note:Hide()
   d.openRecipe:Hide()
+  d.grade:Hide()
   for _, line in ipairs(d.lines) do line:Hide() end
   if not selected then
     d:Hide()
@@ -395,9 +422,19 @@ render = function(locate)
     end
   end
   panel.tabs[4]:SetText(active > 0 and ("Demandes (" .. active .. ")") or "Demandes")
-  panel.placeholder:SetText(dim .. (view == 4 and "Demandeur, recette…" or "Recette, objet, artisan…"))
+  panel.placeholder:SetText(colored(dim, view == 4 and "Demandeur, recette…" or "Recette, objet, artisan…"))
   panel.scan:SetText(W.book and "Catalogue du site · " .. UI.Ago(W.book.at) or "Catalogue non synchronisé")
-  panel.job:SetText((job and text(W.jobs[job].name) or "Tous les métiers") .. "   ▾")
+  panel.job:SetText(job and text(W.jobs[job].name) or "Tous les métiers")
+  local recipes = view == 1 or view == 3
+  if recipes then
+    panel.sort:SetText(sortNames[ns.db.settings.recipeSort] or sortNames.name)
+    panel.sort:Show()
+  else
+    panel.sort:Hide()
+    panel.sortList:Hide()
+  end
+  panel.search:SetWidth(recipes and 176 or 343)
+  panel.placeholder:SetWidth(recipes and 166 or 330)
   panel.quick:SetText(view == 4 and "Mes demandes" or view == 3 and "À vérifier" or "En ligne")
   UI.PaintButton(panel.quick, quick and "active" or "quiet")
   panel.col1:SetText(view == 2 and "Personnage · métier" or view == 4 and "Demandeur · recette" or "Recette")
@@ -430,7 +467,8 @@ render = function(locate)
     if row then
       line:Show()
       line.icon:SetTexture(artwork(row.recipe))
-      line.title:SetText(row.label)
+      local grade = recipes and planGrade(row.recipe)
+      line.title:SetText(grade and colored(grade[1], row.label) or row.label)
       line.value:SetText(row.right)
       if row.key == selected then line.mark:Show() else line.mark:Hide() end
       line:SetScript("OnClick", function()
@@ -449,6 +487,7 @@ selectView = function(index, profession, query)
   view, job, first, quick = index, profession, 1, false
   panel.search:SetText(query or "")
   panel.jobList:Hide()
+  panel.sortList:Hide()
   render()
 end
 
@@ -474,14 +513,14 @@ local function refreshAmounts()
     local n = tonumber(row.give:GetText()) or 0
     row.total:SetText(tostring(part.need))
     row.bags:SetText(amount(part))
-    row.missing:SetText(part.missing and ((part.missing > 0 and red or green) .. part.missing) or "?")
-    row.rest:SetText(n <= part.need and tostring(part.need - n) or red .. "!")
+    row.missing:SetText(part.missing and colored(part.missing > 0 and red or green, part.missing) or "?")
+    row.rest:SetText(n <= part.need and tostring(part.need - n) or colored(red, "!"))
     if n > part.need or n < 0 or n ~= math.floor(n) then problem = "Quantité fournie supérieure au besoin ou invalide." end
     if part.bags == nil then canRead = false end
   end
   edit.presets.bags:SetEnabled(canRead and #parts > 0)
   for key, btn in pairs(edit.presets) do UI.PaintButton(btn, edit.preset == key and "active" or "normal") end
-  edit.problem:SetText(problem and red .. problem or (not canRead and "Sacs illisibles · saisie manuelle possible." or "Sacs uniquement · seul ton engagement est envoyé."))
+  edit.problem:SetText(problem and colored(red, problem) or (not canRead and "Sacs illisibles · saisie manuelle possible." or "Sacs uniquement · seul ton engagement est envoyé."))
   edit.next:SetEnabled(not problem and #parts <= 8)
   return not problem and #parts <= 8
 end
@@ -500,7 +539,7 @@ end
 
 local function submit()
   local ok, err = edit.accept()
-  if ok then close() selectView(4) else edit.problem:SetText(red .. text(err)) end
+  if ok then close() selectView(4) else edit.problem:SetText(colored(red, text(err))) end
 end
 
 confirm = function(title, accept, localMessage)
@@ -525,8 +564,8 @@ local function review()
   local qty = checkQuantity()
   local op = { action = "create", recipe = e.recipe.id, qty = qty, note = edit.note:GetText() or "",
     target = edit.targets[edit.targetIndex].id, materials = edit.materials }
-  local rows = { gold .. qty .. " × " .. text(e.recipe.name) .. "|r", "Pour " .. text(ns.char.name)
-    .. " · " .. text(edit.targets[edit.targetIndex].name), "", gold .. "Je fournis / requis|r" }
+  local rows = { colored(gold, qty .. " × " .. text(e.recipe.name)), "Pour " .. text(ns.char.name)
+    .. " · " .. text(edit.targets[edit.targetIndex].name), "", colored(gold, "Je fournis / requis") }
   if #e.recipe.reagents > 0 then
     op.supplied = {}
     local all, any = true, false
@@ -534,7 +573,7 @@ local function review()
       local n = tonumber(edit.lines[i].give:GetText()) or 0
       all, any = all and n == part.need, any or n > 0
       op.supplied[tostring(part.id)] = n
-      rows[#rows + 1] = n .. " / " .. part.need .. "  " .. text(part.name) .. dim .. "  · reste " .. (part.need - n) .. "|r"
+      rows[#rows + 1] = n .. " / " .. part.need .. "  " .. text(part.name) .. colored(dim, "  · reste " .. (part.need - n))
     end
     op.materials = all and "all" or any and "partial" or "none"
   else rows[#rows + 1] = general[op.materials] end
@@ -683,7 +722,8 @@ local function build(f)
   f.jobList = box(f,16,95,175,26)
   f.jobList:SetFrameStrata("FULLSCREEN")
   f.jobList:Hide()
-  f.job = button(f,"Tous les métiers",16,70,175,function()
+  f.job = dropdown(f,16,175,function()
+    f.sortList:Hide()
     if f.jobList:IsShown() then f.jobList:Hide() else f.jobList:Show() end
   end)
   button(f.jobList,"Tous les métiers",0,0,175,function() selectView(view) end)
@@ -696,6 +736,22 @@ local function build(f)
     end
   end
   f.jobList:SetHeight(count*24)
+  f.sortList = box(f,395,96,155,78)
+  f.sortList:SetFrameStrata("FULLSCREEN")
+  f.sortList:Hide()
+  f.sort = dropdown(f,395,155,function()
+    f.jobList:Hide()
+    if f.sortList:IsShown() then f.sortList:Hide() else f.sortList:Show() end
+  end)
+  f.sortOptions = {}
+  for i, key in ipairs({ "name", "rare", "common" }) do
+    f.sortOptions[key] = button(f.sortList, sortNames[key], 0, (i-1)*26, 155, function()
+      f.sortList:Hide()
+      ns.db.settings.recipeSort = key
+      first = 1
+      render()
+    end, "quiet")
+  end
   f.search = input(f,207,71,343,72,false)
   f.placeholder = UI.Label(f,"",212,76,330)
   f.search:SetScript("OnTextChanged", function(self,user)
@@ -752,12 +808,13 @@ local function build(f)
   end
   pageButtons(d,201,222)
   d.openRecipe = button(d,"Voir la recette",11,222,145)
+  d.grade = UI.Label(d,"",11,229,182)
   UI.Rect(f,3,368,694,45,inset)
   f.hint = UI.Label(f,"",16,383,309)
   f.other = button(f,"",327,377,148)
   f.main = button(f,"",483,377,201)
   buildEditor()
-  f:SetScript("OnHide",function() close() f.jobList:Hide() end)
+  f:SetScript("OnHide",function() close() f.jobList:Hide() f.sortList:Hide() end)
 end
 
 UI.AddTab({
